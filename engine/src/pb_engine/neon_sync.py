@@ -108,22 +108,30 @@ class MirrorError(RuntimeError):
     """A copy failed. The message has already been redacted."""
 
 
+CONNECT_TIMEOUT_S = 5
+STATEMENT_TIMEOUT_MS = 15000
+_BATCH = 200
+
+
 def mirror(store: Store, url: str, connect: Connect | None = None) -> int:
     if str(store.path) == ":memory:":
         raise MirrorError("mirror needs the sqlite file")
     opener = connect if connect is not None else _connect
+    mapping = store.mirror_map()
+    exits = store.mirror_exits()
     try:
         conn = opener(url)
     except Exception as exc:
         raise MirrorError(redact(str(exc))) from None
     written = 0
     try:
-        mapping = store.mirror_map()
+        _limit(conn)
         for table in _TABLES:
-            written += _copy_table(store, conn, table, mapping)
+            written += _copy_new(store, conn, table, mapping, exits)
         written += _copy_control(store, conn)
-        _update_closed_shadows(store, conn, mapping)
+        written += _update_closed_shadows(store, conn, mapping, exits)
         conn.commit()
+        store.save_mirror_map(mapping, exits)
     except MirrorError:
         _rollback(conn)
         raise
@@ -134,69 +142,81 @@ def mirror(store: Store, url: str, connect: Connect | None = None) -> int:
         close = getattr(conn, "close", None)
         if close is not None:
             close()
-    store.save_mirror_map(mapping)
     return written
 
 
 def _connect(url: str) -> Any:
     import psycopg
 
-    return psycopg.connect(url, connect_timeout=5)
+    return psycopg.connect(url, connect_timeout=CONNECT_TIMEOUT_S)
 
 
-def _copy_table(store: Store, conn: Any, table: str, mapping: dict[tuple[str, int], int]) -> int:
-    rows = store.read(f"SELECT * FROM {table} ORDER BY id")
+def _limit(conn: Any) -> None:
+    conn.execute(f"SET statement_timeout = {STATEMENT_TIMEOUT_MS}")
+
+
+def _copy_new(
+    store: Store,
+    conn: Any,
+    table: str,
+    mapping: dict[tuple[str, int], int],
+    exits: set[int],
+) -> int:
+    rows = store.read(
+        f"SELECT * FROM {table} WHERE id NOT IN "
+        "(SELECT sqlite_id FROM hl_mirror_cursor WHERE table_name = ?) ORDER BY id",
+        (table,),
+    )
     written = 0
-    for row in rows:
-        sqlite_id = int(row["id"])
-        key = (table, sqlite_id)
-        if key in mapping and table not in _CONFLICT:
+    for batch in _chunks(rows, _BATCH):
+        prepared: list[tuple[int, dict[str, object], list[object]]] = []
+        columns: list[str] | None = None
+        for row in batch:
+            sqlite_id = int(row["id"])
+            if (table, sqlite_id) in mapping:
+                continue
+            built = _values(table, row, mapping)
+            if built is None:
+                continue
+            cols, vals = built
+            if columns is None:
+                columns = cols
+            elif cols != columns:
+                continue
+            prepared.append((sqlite_id, row, vals))
+        if not prepared or columns is None:
             continue
-        remote = _insert(conn, table, row, mapping)
-        if remote is None:
-            continue
-        mapping[key] = remote
-        written += 1
+        remote_ids = _insert_many(conn, table, columns, [vals for _sid, _row, vals in prepared])
+        for (sqlite_id, row, _vals), remote in zip(prepared, remote_ids, strict=True):
+            mapping[(table, sqlite_id)] = remote
+            if table == "hl_shadow_trade" and row.get("exit_px") is not None:
+                exits.add(sqlite_id)
+            written += 1
     return written
 
 
-def _insert(
+def _insert_many(
     conn: Any,
     table: str,
-    row: dict[str, object],
-    mapping: dict[tuple[str, int], int],
-) -> int | None:
-    columns: list[str] = []
-    values: list[object] = []
-    for name, raw in row.items():
-        if name == "id" or not _plain(name):
-            continue
-        mapped = _fk(table, name, raw, mapping)
-        if mapped is _MISSING:
-            return None
-        columns.append(name)
-        values.append(_adapt(table, name, mapped))
-    if not columns:
-        return None
+    columns: list[str],
+    values: list[list[object]],
+) -> list[int]:
+    flat: list[object] = []
+    for row in values:
+        flat.extend(row)
+    group = "(" + ", ".join(["%s"] * len(columns)) + ")"
     names = ", ".join(columns)
-    placeholders = ", ".join(["%s"] * len(columns))
+    sql = f"INSERT INTO hl.{table} ({names}) VALUES {', '.join([group] * len(values))}"
     conflict = _CONFLICT.get(table)
     if conflict is None:
-        sql = f"INSERT INTO hl.{table} ({names}) VALUES ({placeholders}) RETURNING id"
+        sql += " RETURNING id"
     else:
         keys = ", ".join(conflict)
-        updates = ", ".join(
-            f"{name} = EXCLUDED.{name}" for name in columns if name not in conflict
-        )
-        sql = (
-            f"INSERT INTO hl.{table} ({names}) VALUES ({placeholders}) "
-            f"ON CONFLICT ({keys}) DO UPDATE SET {updates} RETURNING id"
-        )
-    cursor = conn.execute(sql, values)
-    found = cursor.fetchone()
-    if found is None:
-        return None
-    return int(found[0])
+        updates = ", ".join(f"{name} = EXCLUDED.{name}" for name in columns if name not in conflict)
+        sql += f" ON CONFLICT ({keys}) DO UPDATE SET {updates} RETURNING id"
+    cursor = conn.execute(sql, flat)
+    found = cursor.fetchall()
+    return [int(row[0]) for row in found]
 
 
 _MISSING = object()
@@ -245,32 +265,80 @@ def _update_closed_shadows(
     store: Store,
     conn: Any,
     mapping: dict[tuple[str, int], int],
-) -> None:
+    exits: set[int],
+) -> int:
     rows = store.read(
         "SELECT id, exit_px, exit_reason, realised_r, fees, funding, hold_seconds "
-        "FROM hl_shadow_trade WHERE exit_px IS NOT NULL"
+        "FROM hl_shadow_trade WHERE exit_px IS NOT NULL ORDER BY id"
     )
+    pending: list[tuple[object, ...]] = []
+    ids: list[int] = []
     for row in rows:
-        remote = mapping.get(("hl_shadow_trade", int(row["id"])))
+        sqlite_id = int(row["id"])
+        if sqlite_id in exits:
+            continue
+        remote = mapping.get(("hl_shadow_trade", sqlite_id))
         if remote is None:
             continue
-        conn.execute(
-            """
-            UPDATE hl.hl_shadow_trade
-            SET exit_px = %s, exit_reason = %s, realised_r = %s, fees = %s,
-                funding = %s, hold_seconds = %s
-            WHERE id = %s
-            """,
+        pending.append(
             (
+                remote,
                 row["exit_px"],
                 row["exit_reason"],
                 row["realised_r"],
                 row["fees"],
                 row["funding"],
                 row["hold_seconds"],
-                remote,
-            ),
+            )
         )
+        ids.append(sqlite_id)
+    written = 0
+    for batch_index in range(0, len(pending), _BATCH):
+        batch = pending[batch_index:batch_index + _BATCH]
+        group = (
+            "(%s::bigint, %s::numeric, %s::text, %s::numeric, "
+            "%s::numeric, %s::numeric, %s::integer)"
+        )
+        sql = (
+            "UPDATE hl.hl_shadow_trade AS t SET "
+            "exit_px = v.exit_px, exit_reason = v.exit_reason, realised_r = v.realised_r, "
+            "fees = v.fees, funding = v.funding, hold_seconds = v.hold_seconds "
+            "FROM (VALUES "
+            + ", ".join([group] * len(batch))
+            + ") AS v(id, exit_px, exit_reason, realised_r, fees, funding, hold_seconds) "
+            "WHERE t.id = v.id"
+        )
+        flat: list[object] = []
+        for item in batch:
+            flat.extend(item)
+        conn.execute(sql, flat)
+        written += len(batch)
+    exits.update(ids)
+    return written
+
+
+def _values(
+    table: str,
+    row: dict[str, object],
+    mapping: dict[tuple[str, int], int],
+) -> tuple[list[str], list[object]] | None:
+    columns: list[str] = []
+    values: list[object] = []
+    for name, raw in row.items():
+        if name == "id" or not _plain(name):
+            continue
+        mapped = _fk(table, name, raw, mapping)
+        if mapped is _MISSING:
+            return None
+        columns.append(name)
+        values.append(_adapt(table, name, mapped))
+    if not columns:
+        return None
+    return columns, values
+
+
+def _chunks(rows: list[dict[str, object]], size: int) -> list[list[dict[str, object]]]:
+    return [rows[index:index + size] for index in range(0, len(rows), size)]
 
 
 def _adapt(table: str, column: str, raw: object) -> object:

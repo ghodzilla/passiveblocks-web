@@ -14,7 +14,7 @@ from pb_engine.market_data.info import InfoClient
 from pb_engine.market_data.replay import Tape
 from pb_engine.market_data.types import PerpCtx, PerpMeta
 from pb_engine.market_data.ws import SocketTimeout
-from pb_engine.models import Strategy
+from pb_engine.models import Equity, Heartbeat, MarketSnapshot, Strategy
 from pb_engine.neon_sync import MirrorError, mirror
 from pb_engine.store import Store
 from pb_engine.universe import filter_markets
@@ -236,16 +236,24 @@ class _Sink:
     def __init__(self) -> None:
         self.calls: list[tuple[str, object]] = []
         self._next = 1
+        self._rows: list[tuple[int]] = []
 
     def execute(self, sql: str, params: object = None) -> _Sink:
         self.calls.append((sql, params))
-        self._row = (self._next,) if "RETURNING" in sql else None
+        self._rows = []
         if "RETURNING" in sql:
-            self._next += 1
+            values = sql.split("RETURNING", 1)[0].split("VALUES", 1)[1]
+            values = values.split("ON CONFLICT", 1)[0]
+            for _ in range(values.count("(")):
+                self._rows.append((self._next,))
+                self._next += 1
         return self
 
     def fetchone(self) -> tuple[int] | None:
-        return self._row
+        return self._rows[0] if self._rows else None
+
+    def fetchall(self) -> list[tuple[int]]:
+        return list(self._rows)
 
     def commit(self) -> None:
         return None
@@ -255,6 +263,87 @@ class _Sink:
 
     def close(self) -> None:
         return None
+
+
+def test_listen_closes_the_socket_after_a_timeout() -> None:
+    from pb_engine.live import _listen
+
+    closed: list[int] = []
+
+    class Sock:
+        def send(self, text: str) -> None:
+            del text
+
+        def recv(self) -> str:
+            raise SocketTimeout()
+
+        def close(self) -> None:
+            closed.append(1)
+
+    heard, books = _listen(lambda: Sock(), NOW)
+    assert heard is None
+    assert books == {}
+    assert closed == [1]
+
+
+def test_mirror_sends_only_new_rows_in_a_few_round_trips(tmp_path: Path) -> None:
+    db = tmp_path / "batch.sqlite3"
+    store = Store(db)
+    when = datetime(2026, 11, 29, tzinfo=UTC)
+    for _ in range(400):
+        store.add(Equity(ts=when, shadow_equity=1000.0))
+        store.add(Heartbeat(ts=when, version="0.1.0", network="sim-mainnet-data"))
+    for index in range(40):
+        store.add(
+            MarketSnapshot(
+                as_of=date(2026, 11, 29),
+                market=f"N{index}",
+                dex="",
+                asset_class="crypto",
+                eligible=False,
+            )
+        )
+    url = "postgresql://role:secret@example.invalid/regime"
+    sink = _Sink()
+    mirror(store, url, connect=lambda _url: sink)
+    equity = [sql for sql, _params in sink.calls if "hl.hl_equity" in sql]
+    assert 1 <= len(equity) <= 3
+    assert equity[0].count("(") > 50
+    assert len(sink.calls) < 20
+    assert all("secret" not in sql for sql, _params in sink.calls)
+    assert any("hl.hl_market" in sql for sql, _params in sink.calls)
+    assert any("statement_timeout = 15000" in sql for sql, _params in sink.calls)
+
+    sink_again = _Sink()
+    store.add(Equity(ts=when, shadow_equity=1001.0))
+    mirror(store, url, connect=lambda _url: sink_again)
+    equity_again = [sql for sql, _params in sink_again.calls if "hl.hl_equity" in sql]
+    assert len(equity_again) == 1
+    assert equity_again[0].count("(") == 2
+    assert [sql for sql, _params in sink_again.calls if "hl.hl_market" in sql] == []
+    assert [sql for sql, _params in sink_again.calls if "hl.hl_heartbeat" in sql] == []
+    assert len(sink_again.calls) <= 4
+
+
+def test_a_failed_mirror_stays_in_the_cycle(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setenv("HL_DATABASE_URL", "postgresql://role:secret@example.invalid/regime")
+
+    def boom(_store: Store, _url: str) -> int:
+        raise MirrorError("down postgres://role:secret@example.invalid/regime")
+
+    monkeypatch.setattr("pb_engine.live.mirror", boom)
+    from pb_engine.live import _mirror
+
+    _mirror(Store(tmp_path / "kept.sqlite3"))
+    err = capsys.readouterr().err
+    assert "neon mirror skipped" in err
+    assert "secret" not in err
+    assert "example.invalid" not in err
+    assert err.count("\n") == 1
 
 
 def _explode(url: str) -> None:

@@ -297,6 +297,67 @@ def test_timeout_does_not_reconnect() -> None:
 
 
 @pytest.mark.network
+def test_info_http_500_retries_once_and_logs_one_line(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    import time
+    import urllib.error
+    import urllib.request
+
+    calls = {"n": 0}
+
+    class Body:
+        def read(self) -> bytes:
+            return b'{"ok": true}'
+
+        def __enter__(self) -> Body:
+            return self
+
+        def __exit__(self, *_args: object) -> bool:
+            return False
+
+    def urlopen(request: object, timeout: float = 0) -> Body:
+        del timeout
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise urllib.error.HTTPError(
+                getattr(request, "full_url", ""),
+                500,
+                "busy",
+                hdrs=None,
+                fp=None,
+            )
+        return Body()
+
+    monkeypatch.setattr(urllib.request, "urlopen", urlopen)
+    monkeypatch.setattr(time, "sleep", lambda _seconds: None)
+    assert post_json(config.INFO_URL, {"type": "meta"}) == {"ok": True}
+    assert calls["n"] == 2
+    err = capsys.readouterr().err
+    assert err == "info http 500. retrying.\n"
+
+
+def test_stream_ping_timeout_is_one_line(capsys: pytest.CaptureFixture[str]) -> None:
+    from websockets.exceptions import ConnectionClosed
+
+    from pb_engine.market_data.ws_live import LiveSocket
+
+    class Closed(ConnectionClosed):
+        def __str__(self) -> str:
+            return "keepalive ping timeout"
+
+    class Conn:
+        def recv(self, timeout: float = 10) -> str:
+            del timeout
+            raise Closed(None, None)
+
+    socket = LiveSocket(Conn())
+    with pytest.raises(Disconnect):
+        socket.recv()
+    assert capsys.readouterr().err == "stream ping timed out.\n"
+
+
 def test_live_public_mids_include_btc() -> None:
     mids = InfoClient().mids()
     assert mids["BTC"] > 0
