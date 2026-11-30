@@ -104,6 +104,13 @@ class PublicStream:
             ctx = parse_active_ctx(data)
             self.ctxs[ctx.name] = ctx
 
+    def close(self) -> None:
+        transport = self.transport
+        self.transport = None
+        closer = None if transport is None else getattr(transport, "close", None)
+        if closer is not None:
+            closer()
+
     def freshness(self, coin: str, now: datetime, *, require_stream: bool = True) -> Freshness:
         book = self.books.get(coin)
         return assess(

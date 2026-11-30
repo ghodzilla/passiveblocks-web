@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sys
 from typing import Any
 
 from websockets.exceptions import ConnectionClosed
@@ -24,15 +25,30 @@ class LiveSocket:
         except TimeoutError as exc:
             raise SocketTimeout() from exc
         except ConnectionClosed as exc:
-            raise Disconnect() from exc
+            if _ping_timeout(exc):
+                sys.stderr.write("stream ping timed out.\n")
+            raise Disconnect() from None
         if isinstance(message, bytes):
             return message.decode()
         return str(message)
 
     def close(self) -> None:
-        self._connection.close()
+        closer = getattr(self._connection, "close", None)
+        if closer is not None:
+            closer()
 
 
 def connect_mainnet(timeout: float = 10.0) -> LiveSocket:
-    connection = connect(WS_URL, open_timeout=timeout)
+    connection = connect(
+        WS_URL,
+        open_timeout=timeout,
+        close_timeout=2,
+        ping_interval=20,
+        ping_timeout=10,
+    )
     return LiveSocket(connection)
+
+
+def _ping_timeout(exc: BaseException) -> bool:
+    text = str(exc).lower()
+    return "ping" in text or "keepalive" in text

@@ -167,8 +167,8 @@ def advance_open(store: Store, tape: Tape, now: datetime) -> float:
 
 
 def _listen(connect, now: datetime) -> tuple[datetime | None, dict[str, Book]]:
+    stream = PublicStream(connect, coins=CORE_COINS)
     try:
-        stream = PublicStream(connect, coins=CORE_COINS)
         stream.open()
         for _ in range(6):
             try:
@@ -177,8 +177,11 @@ def _listen(connect, now: datetime) -> tuple[datetime | None, dict[str, Book]]:
                 break
             if "BTC" in stream.books:
                 break
-    except Exception:
+    except Exception as exc:
+        sys.stderr.write("stream skipped. " + redact(_one_line(exc)) + "\n")
         return None, {}
+    finally:
+        stream.close()
     fresh = stream.last_received_at
     if fresh is None:
         return None, {}
@@ -305,6 +308,13 @@ def _mirror(store: Store) -> None:
         mirror(store, url)
     except Exception as exc:
         sys.stderr.write("neon mirror skipped. " + redact(str(exc)) + "\n")
+
+
+def _one_line(exc: BaseException) -> str:
+    text = " ".join(str(exc).split())
+    if text:
+        return text[:160]
+    return exc.__class__.__name__
 
 
 def _millis(when: datetime) -> int:

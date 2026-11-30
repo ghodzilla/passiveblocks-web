@@ -539,32 +539,61 @@ class Store:
     def mirror_map(self) -> dict[tuple[str, int], int]:
         """Local ids already copied out. This table is not part of schema hl."""
 
+        self._ensure_mirror_cursor()
+        rows = self._conn.execute(
+            "SELECT table_name, sqlite_id, remote_id FROM hl_mirror_cursor"
+        )
+        return {(str(name), int(sqlite_id)): int(remote) for name, sqlite_id, remote in rows}
+
+    def mirror_exits(self) -> set[int]:
+        """Shadow rows whose close was already copied. Local only."""
+
+        self._ensure_mirror_cursor()
+        rows = self._conn.execute(
+            "SELECT sqlite_id FROM hl_mirror_cursor "
+            "WHERE table_name = 'hl_shadow_trade' AND exit_synced = 1"
+        )
+        return {int(row[0]) for row in rows}
+
+    def save_mirror_map(
+        self,
+        mapping: dict[tuple[str, int], int],
+        exits: set[int] | None = None,
+    ) -> None:
+        self._ensure_mirror_cursor()
+        closed = set() if exits is None else exits
+        self._conn.executemany(
+            """
+            INSERT INTO hl_mirror_cursor (table_name, sqlite_id, remote_id, exit_synced)
+            VALUES (?, ?, ?, ?)
+            ON CONFLICT (table_name, sqlite_id) DO UPDATE SET
+                remote_id = excluded.remote_id,
+                exit_synced = excluded.exit_synced
+            """,
+            [
+                (table, sqlite_id, remote, int(table == "hl_shadow_trade" and sqlite_id in closed))
+                for (table, sqlite_id), remote in mapping.items()
+            ],
+        )
+        self._conn.commit()
+
+    def _ensure_mirror_cursor(self) -> None:
         self._conn.execute(
             """
             CREATE TABLE IF NOT EXISTS hl_mirror_cursor (
                 table_name TEXT NOT NULL,
                 sqlite_id INTEGER NOT NULL,
                 remote_id INTEGER NOT NULL,
+                exit_synced INTEGER NOT NULL DEFAULT 0,
                 PRIMARY KEY (table_name, sqlite_id)
             )
             """
         )
-        self._conn.commit()
-        rows = self._conn.execute(
-            "SELECT table_name, sqlite_id, remote_id FROM hl_mirror_cursor"
-        )
-        return {(str(name), int(sqlite_id)): int(remote) for name, sqlite_id, remote in rows}
-
-    def save_mirror_map(self, mapping: dict[tuple[str, int], int]) -> None:
-        self.mirror_map()
-        self._conn.executemany(
-            """
-            INSERT INTO hl_mirror_cursor (table_name, sqlite_id, remote_id)
-            VALUES (?, ?, ?)
-            ON CONFLICT (table_name, sqlite_id) DO UPDATE SET remote_id = excluded.remote_id
-            """,
-            [(table, sqlite_id, remote) for (table, sqlite_id), remote in mapping.items()],
-        )
+        names = {str(row[1]) for row in self._conn.execute("PRAGMA table_info(hl_mirror_cursor)")}
+        if "exit_synced" not in names:
+            self._conn.execute(
+                "ALTER TABLE hl_mirror_cursor ADD COLUMN exit_synced INTEGER NOT NULL DEFAULT 0"
+            )
         self._conn.commit()
 
     def latest_equity(self) -> float | None:
