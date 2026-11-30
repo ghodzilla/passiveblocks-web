@@ -13,6 +13,7 @@ from zoneinfo import ZoneInfo
 
 from pb_engine import __version__, config
 from pb_engine.autonomy import describe
+from pb_engine.marks import read_marks, window_day
 from pb_engine.ranker import rank_history
 from pb_engine.session import cluster_name, session_block
 from pb_engine.store import Store
@@ -35,6 +36,7 @@ def get_status(store: Store) -> dict[str, object]:
     raw_age = ages.get("btc_book_s")
     book_age = _age_seconds(raw_age)
     fresh = book_age is not None and book_age <= config.BOOK_STALE_SECONDS
+    clock = _clock(store) or datetime.now(UTC)
     return {
         "mode": "SIMULATION",
         "validated": False,
@@ -47,7 +49,7 @@ def get_status(store: Store) -> dict[str, object]:
         "drain": bool(flags.get("drain")),
         "pause_new_entries": bool(flags.get("pause_new_entries")),
         "flatten_requested": bool(flags.get("flatten_requested")),
-        "window_day": 0,
+        "window_day": window_day(store, clock),
         "window_days": 28,
         "orders": "none",
         "keys": "none",
@@ -69,7 +71,7 @@ def get_pnl(store: Store) -> dict[str, object]:
         "shadow_pnl_pct": change / start if start else 0.0,
         "gated_mean_r": _mean_r(store, "gated"),
         "ungated_mean_r": _mean_r(store, "ungated"),
-        "note": "Closed shadow round trips only. An open take is not in this P&L.",
+        "note": "Stored paper book from closed trades. Open trades are marked separately.",
     }
 
 
@@ -196,6 +198,7 @@ def snapshot(store: Store) -> dict[str, object]:
     status = get_status(store)
     pnl = get_pnl(store)
     health = get_desk_health(store)
+    marked = read_marks(store, _clock(store) or datetime.now(UTC))
     strategies = _league(store)
     captured = status.get("heartbeat_at")
     points, baseline = _curves(store, float(pnl["shadow_equity_usdc"]), captured)
@@ -203,7 +206,7 @@ def snapshot(store: Store) -> dict[str, object]:
     pnl_pct = float(pnl["shadow_pnl_pct"])
     headline = (
         f"Day {status['window_day']} of {status['window_days']} · SIMULATION · NOT VALIDATED · "
-        f"{len(shadow_names)} strategies shadow · shadow P&L {pnl_pct * 100:+.1f}%"
+        f"{len(shadow_names)} strategies in the paper book · {pnl_pct * 100:+.1f}%"
     )
     return {
         "headline": headline,
@@ -219,6 +222,7 @@ def snapshot(store: Store) -> dict[str, object]:
         "equity_curve": points,
         "baseline_curve": baseline,
         "strategies": strategies,
+        "marks": marked,
         "positions": get_positions(store),
         "signals": _signal_log(store),
         "skip_pnl": _skip_pnl(store),
@@ -592,8 +596,9 @@ def _open_risk(store: Store, equity: float) -> dict[str, object]:
         "gross_leverage": leverage,
         "cluster_risk": by_cluster,
         "total_risk": total,
-        "daily_pnl_pct": (_equity(store) - float(config.SIM_STARTING_EQUITY_USDC))
-        / float(config.SIM_STARTING_EQUITY_USDC),
+        "daily_pnl_pct": float(
+            read_marks(store, _clock(store) or datetime.now(UTC))["today_pct"]
+        ),
     }
 
 

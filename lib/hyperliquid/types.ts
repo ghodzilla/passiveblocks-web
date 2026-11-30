@@ -6,6 +6,9 @@ export type DeskSnapshot = {
   as_of: string | null;
   as_of_sydney: string | null;
   notices: string[];
+  prices?: { market: string; at: string; mid: number }[];
+  book_at_midnight_usdc?: number | null;
+  started_at?: string | null;
   status: {
     mode: string;
     validated: boolean;
@@ -96,6 +99,8 @@ export type DeskSnapshot = {
     stop: number;
     target: number;
     notional_usdc: number;
+    size?: number;
+    opened?: string | null;
     funding_usdc: number;
     counts_toward_limits: boolean;
     stop_in_plan: boolean;

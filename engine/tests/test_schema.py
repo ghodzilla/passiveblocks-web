@@ -98,6 +98,18 @@ def test_checks_match_in_postgres_and_sqlite() -> None:
     assert SQLITE_DDL.count(_check("asset_class", ASSET_CLASSES)) >= 2
 
 
+def test_price_tape_migration_is_a_file() -> None:
+    sql = (ROOT / "db" / "hl" / "002_hl_price.sql").read_text(encoding="utf-8")
+    lowered = sql.lower()
+    assert "CREATE TABLE IF NOT EXISTS hl.hl_price" in sql
+    assert "UNIQUE (ts, market)" in sql
+    assert "does not execute this file" in lowered
+    assert "grant " not in lowered
+    assert "create role" not in lowered
+    for banned in ("postgres://", "neon.tech", "password", "private_key"):
+        assert banned not in lowered
+
+
 def test_migration_file_has_no_credentials_and_is_not_applied() -> None:
     sql = MIGRATION.read_text(encoding="utf-8")
     lowered = sql.lower()

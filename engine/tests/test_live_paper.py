@@ -109,8 +109,10 @@ def test_a_live_frame_does_not_open_an_order_path(
     with Store(db) as store:
         orders = store.read("SELECT COUNT(*) AS n FROM hl_order")[0]["n"]
         heartbeats = store.read("SELECT COUNT(*) AS n FROM hl_heartbeat")[0]["n"]
+        prices = store.read("SELECT market FROM hl_price ORDER BY market")
     assert orders == 0
     assert heartbeats == 1
+    assert [row["market"] for row in prices] == ["BTC", "ETH", "SOL"]
 
 
 def test_database_url_is_optional_and_redacted(monkeypatch: pytest.MonkeyPatch) -> None:
