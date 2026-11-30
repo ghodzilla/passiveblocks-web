@@ -50,6 +50,7 @@ def run_live_cycle(
     tape, stream_time = capture_tape(info, clock, opener)
     with Store(db) as store:
         record_universe(store, tape, clock.date())
+        _record_tape(store, tape, clock)
         closed = advance_open(store, tape, clock)
         prior = store.latest_equity()
         if prior is None:
@@ -121,6 +122,19 @@ def capture_tape(client: InfoClient, now: datetime, connect) -> tuple[Tape, date
         funding=tuple(funding),
     )
     return tape, stream_time
+
+
+def _record_tape(store: Store, tape: Tape, now: datetime) -> None:
+    mids: dict[str, float] = {}
+    for coin in CORE_COINS:
+        mid = tape.mids.get(coin)
+        if isinstance(mid, bool) or not isinstance(mid, (int, float)):
+            continue
+        if float(mid) <= 0:
+            continue
+        mids[coin] = float(mid)
+    store.record_mids(mids, now)
+    store.prune_prices(now)
 
 
 def advance_open(store: Store, tape: Tape, now: datetime) -> float:

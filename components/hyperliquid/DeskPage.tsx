@@ -3,26 +3,21 @@ import Link from 'next/link';
 import { Inter } from 'next/font/google';
 import { Chip, CheckChip } from '@/components/regime/ui/Chip';
 import type { ChipTone } from '@/components/regime/ui/Chip';
-import { Cockpit } from '@/components/hyperliquid/Cockpit';
+import { Checklist } from '@/components/hyperliquid/Checklist';
+import { checklistView } from '@/lib/hyperliquid/checklist';
 import type { DeskSnapshot } from '@/lib/hyperliquid/types';
+import { AUTONOMY_L1, bookName, strategyName, verdictName } from '@/lib/hyperliquid/words';
 
 const inter = Inter({ subsets: ['latin'], display: 'swap' });
 
 const CARD = 'rounded-2xl border border-white/10 bg-[#10192b]/90 shadow-[0_18px_50px_rgba(0,0,0,0.28)]';
 
-const STRATEGY: Record<string, string> = {
-  tsmom_4h: 'Trend following on the 4-hour chart',
-  utc_range_break: 'Break of the overnight range',
-  btc_hold_1x: 'Baseline that just holds bitcoin',
-  random_entry: 'Baseline that enters at random',
-};
-
 const SKIP: Record<string, string> = {
-  bad_book: 'The book was too wide or too thin.',
-  max_positions: 'Three positions were already open.',
-  verify_expired: 'The gate asked for more proof and the window ran out.',
-  baseline: 'A baseline is kept for comparison and is not taken.',
-  cluster_risk: 'That cluster was already at its risk cap.',
+  bad_book: 'Prices too far apart or market too thin.',
+  max_positions: 'Three trades were already open.',
+  verify_expired: 'The extra look ran out of time.',
+  baseline: 'A comparison trade is kept and is not taken.',
+  cluster_risk: 'That group was already at its risk cap.',
   non_positive_edge: 'The planned edge was not positive.',
   session: 'The market was outside its trading session.',
 };
@@ -33,6 +28,14 @@ const CLASS_LABEL: Record<string, string> = {
   metals: 'Metals',
   energy: 'Energy',
 };
+
+function ShieldIcon() {
+  return (
+    <svg viewBox="0 0 20 20" className="h-3.5 w-3.5" aria-hidden>
+      <path d="M10 2.5 16 5v5.2c0 3.2-2.3 5.5-6 7.3-3.7-1.8-6-4.1-6-7.3V5l6-2.5Z" fill="none" stroke="currentColor" strokeWidth="1.6" />
+    </svg>
+  );
+}
 
 function LockIcon() {
   return (
@@ -89,9 +92,9 @@ function stamp(value: string | null) {
     day: 'numeric',
     hour: '2-digit',
     minute: '2-digit',
-    timeZone: 'UTC',
+    timeZone: 'Australia/Sydney',
     hourCycle: 'h23',
-  }).format(date) + ' UTC';
+  }).format(date) + ' Sydney';
 }
 
 function toneFor(value: string | null | undefined): ChipTone {
@@ -182,7 +185,7 @@ function EquityChart({ desk }: { desk: DeskSnapshot }) {
   const baselineFlat = desk.baseline_curve.every((point) => point.equity === desk.baseline_curve[0]?.equity);
   return (
     <div>
-      <svg viewBox="0 0 640 210" className="w-full" role="img" aria-label="Shadow equity against the baselines">
+      <svg viewBox="0 0 640 210" className="w-full" role="img" aria-label="Paper book against the baselines">
         <line x1="20" x2="620" y1="180" y2="180" stroke="rgba(255,255,255,0.12)" />
         <text x="20" y="198" fill="#8ea0b8" fontSize="11">
           Start {dollars(desk.pnl.start_usdc, 0)}
@@ -235,10 +238,10 @@ function League({ desk }: { desk: DeskSnapshot }) {
                       {rows.map((row) => (
                         <tr key={row.name} className="border-t border-white/10">
                           <td className="px-2 py-3">
-                            <p className="font-medium text-[#f4f7fb]">{row.name}</p>
-                            <p className="text-xs text-[#c5d0e0]">{STRATEGY[row.name] ?? 'A recorded strategy.'}</p>
+                            <p className="font-medium text-[#f4f7fb]">{strategyName(row.name)}</p>
+                            <p className="text-xs text-[#c5d0e0]">{row.name}</p>
                           </td>
-                          <td className="px-2 py-3"><Chip tone={toneFor(row.status)}>{row.status}</Chip></td>
+                          <td className="px-2 py-3"><Chip tone={toneFor(row.status)}>{bookName(row.status)}</Chip></td>
                           <td className="px-2 py-3 font-mono tabular-nums">{row.weight.toFixed(2)}</td>
                           <td className="px-2 py-3 font-mono tabular-nums">{row.n}</td>
                           <td className="px-2 py-3 font-mono tabular-nums">{rMultiple(row.mean_r)}</td>
@@ -257,10 +260,10 @@ function League({ desk }: { desk: DeskSnapshot }) {
                     <li key={row.name} className="rounded-xl border border-white/10 bg-[#0c1424] p-3">
                       <div className="flex items-start justify-between gap-3">
                         <div>
-                          <p className="font-medium">{row.name}</p>
-                          <p className="text-xs text-[#c5d0e0]">{STRATEGY[row.name]}</p>
+                          <p className="font-medium">{strategyName(row.name)}</p>
+                          <p className="text-xs text-[#c5d0e0]">{row.name}</p>
                         </div>
-                        <Chip tone={toneFor(row.status)}>{row.status}</Chip>
+                        <Chip tone={toneFor(row.status)}>{bookName(row.status)}</Chip>
                       </div>
                       <dl className="mt-3 grid grid-cols-2 gap-2 text-xs">
                         <Fact k="Closed trades" v={String(row.n)} />
@@ -279,7 +282,7 @@ function League({ desk }: { desk: DeskSnapshot }) {
         );
       })}
       <p className="text-xs leading-relaxed text-[#8ea0b8]">
-        Shrunk edge pulls a small sample toward zero. LCB is that edge minus a cushion for noise. Under 30 closed trades, the rank stays shadow even if the lower bound is positive. P&amp;L is estimated from the recorded result and the fee.
+        Shrunk edge pulls a small sample toward zero. LCB is that edge minus a cushion for noise. Under 30 closed trades, the rank stays in the paper book even if the lower bound is positive. P&amp;L is estimated from the recorded result and the fee.
       </p>
     </div>
   );
@@ -299,7 +302,8 @@ export function DeskPage({ desk }: { desk: DeskSnapshot }) {
   const limits = desk.health.limits;
   const taken = desk.positions.filter((row) => row.counts_toward_limits);
   const research = desk.positions.filter((row) => !row.counts_toward_limits);
-  const lossUsed = Math.max(0, -risk.daily_pnl_pct);
+  const view = checklistView(desk, new Date());
+  const lossUsed = Math.max(0, -view.todayPct);
   const classes = ['crypto', 'us_equity', 'metals', 'energy'];
 
   return (
@@ -331,7 +335,7 @@ export function DeskPage({ desk }: { desk: DeskSnapshot }) {
             <Link href="/" className="shrink-0 rounded-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#34d399]">
               <Image src="/passiveblocks_logo_cropped.png" alt="PassiveBlocks" width={168} height={40} className="h-9 w-auto mix-blend-screen" priority />
             </Link>
-            <p className="min-w-0 text-sm leading-snug text-[#d5deea]">Hyperliquid desk</p>
+            <p className="min-w-0 text-sm leading-snug text-[#d5deea]">Paper desk</p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <Link href="/private/regime" className="rounded-full border border-white/15 bg-[#0c1424] px-3 py-1.5 text-xs font-semibold text-[#f4f7fb] hover:bg-white/10">
@@ -339,7 +343,11 @@ export function DeskPage({ desk }: { desk: DeskSnapshot }) {
             </Link>
             <span className="inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-[#0c1424] px-3 py-1.5 text-xs font-semibold tracking-wide text-[#f4f7fb]">
               <LockIcon />
-              Simulation only · NOT VALIDATED
+              Paper trading only
+            </span>
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-[#0c1424] px-3 py-1.5 text-xs font-semibold tracking-wide text-[#f4f7fb]">
+              <ShieldIcon />
+              Not proven
             </span>
             <form method="POST" action="/api/regime/logout">
               <button type="submit" className="px-2 py-1.5 text-xs text-[#c5d0e0] hover:text-[#f4f7fb]">
@@ -351,7 +359,7 @@ export function DeskPage({ desk }: { desk: DeskSnapshot }) {
       </header>
 
       <main className="relative mx-auto max-w-[1440px] space-y-4 px-4 py-5 sm:px-6 sm:py-6">
-        <Cockpit desk={desk} />
+        <Checklist desk={desk} />
 
         <details className="group rounded-md border border-white/10 bg-[#0c1218]/80">
           <summary className="cursor-pointer list-none px-4 py-3 text-sm font-semibold tracking-wide text-[#e7eef6] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#7ef0ff] [&::-webkit-details-marker]:hidden">
@@ -406,7 +414,7 @@ export function DeskPage({ desk }: { desk: DeskSnapshot }) {
         <Section
           index="02"
           title="Risk"
-          lede="These bars count the two taken shadow trades, not the research walks. A bar that fills toward the tick is getting close to a hard limit."
+          lede="These bars count taken paper trades, not the comparison trades. A bar that fills toward the tick is getting close to a hard limit."
         >
           <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
             <Meter
@@ -421,9 +429,9 @@ export function DeskPage({ desk }: { desk: DeskSnapshot }) {
               label="Today's P&L"
               used={lossUsed}
               cap={limits.daily_loss_stop}
-              usedText={pct(risk.daily_pnl_pct)}
+              usedText={pct(view.todayPct)}
               capText={pct(-limits.daily_loss_stop, 0)}
-              help="A loss of 2% on the day blocks new entries until the next UTC day."
+              help={view.todayHelp}
             />
             <Meter
               label="Drawdown"
@@ -466,7 +474,7 @@ export function DeskPage({ desk }: { desk: DeskSnapshot }) {
         <Section
           index="03"
           title="Equity"
-          lede="Paper equity, starting at 1,000 USDC. The line is rebuilt from closed research walks and ends on the recorded total."
+          lede="Paper equity, starting at 1,000 USDC. The line is rebuilt from closed comparison trades and ends on the recorded total."
         >
           <EquityChart desk={desk} />
         </Section>
@@ -474,7 +482,7 @@ export function DeskPage({ desk }: { desk: DeskSnapshot }) {
         <Section
           index="04"
           title="Strategy league"
-          lede="How each strategy looks after this short recording. Shadow means it is not proven. A positive number here is not an edge."
+          lede="How each rule looks after this short recording. The paper book is not proven. A positive number here is not an edge."
         >
           <League desk={desk} />
         </Section>
@@ -515,8 +523,8 @@ export function DeskPage({ desk }: { desk: DeskSnapshot }) {
               ))}
             </ul>
           )}
-          <h3 className="mt-5 text-sm font-semibold">Research walks still open</h3>
-          <p className="mt-1 text-sm text-[#c5d0e0]">These do not count toward the three-position cap. They exist so a skipped idea can be compared later.</p>
+          <h3 className="mt-5 text-sm font-semibold">Comparison trades still open</h3>
+          <p className="mt-1 text-sm text-[#c5d0e0]">These do not count toward the three-trade cap. They exist so a skipped idea can be compared later.</p>
           {research.length === 0 ? (
             <p className="mt-3 text-sm text-[#c5d0e0]">None.</p>
           ) : (
@@ -524,7 +532,7 @@ export function DeskPage({ desk }: { desk: DeskSnapshot }) {
               {research.map((row) => (
                 <li key={`${row.book}-${row.market}-${row.strategy}-${row.entry}`} className="rounded-xl border border-white/10 px-3 py-2 text-sm">
                   <span className="font-medium">{row.market} {row.side}</span>
-                  <span className="text-[#c5d0e0]"> · {STRATEGY[row.strategy] ?? row.strategy}</span>
+                  <span className="text-[#c5d0e0]"> · {strategyName(row.strategy)}</span>
                   <p className="mt-1 font-mono text-xs text-[#c5d0e0]">Entry {px(row.entry)} · stop {px(row.stop)} · funding {money(row.funding_usdc, 2)}</p>
                 </li>
               ))}
@@ -535,18 +543,18 @@ export function DeskPage({ desk }: { desk: DeskSnapshot }) {
         <Section
           index="07"
           title="Signal log"
-          lede="Every idea, the gate's verdict, and how sure it was. Confidence here is the gate's own number, not a promise."
+          lede="Every idea, the safety check, and how sure it was. Confidence here is the check's own number, not a promise."
         >
           <div className="grid gap-3 sm:grid-cols-2">
             <div className="rounded-xl bg-[#0c1424] p-3">
-              <p className="text-xs uppercase tracking-wide text-[#8ea0b8]">Gated, closed</p>
+              <p className="text-xs uppercase tracking-wide text-[#8ea0b8]">Paper book, closed</p>
               <p className="mt-1 font-mono text-xl">{rMultiple(desk.pnl.gated_mean_r)}</p>
               <p className="text-xs text-[#c5d0e0]">Mean result of taken trades that have closed. None have closed yet.</p>
             </div>
             <div className="rounded-xl bg-[#0c1424] p-3">
-              <p className="text-xs uppercase tracking-wide text-[#8ea0b8]">Ungated, closed</p>
+              <p className="text-xs uppercase tracking-wide text-[#8ea0b8]">Comparison trades, closed</p>
               <p className="mt-1 font-mono text-xl">{rMultiple(desk.pnl.ungated_mean_r)}</p>
-              <p className="text-xs text-[#c5d0e0]">Mean result if the gate had not blocked the research walks.</p>
+              <p className="text-xs text-[#c5d0e0]">Mean result if the safety check had not blocked the comparison trades.</p>
             </div>
           </div>
           <h3 className="mt-4 text-sm font-semibold">Skipped trades, by reason</h3>
@@ -556,8 +564,7 @@ export function DeskPage({ desk }: { desk: DeskSnapshot }) {
             <ul className="mt-2 grid gap-2 sm:grid-cols-3">
               {desk.skip_pnl.map((row) => (
                 <li key={row.reason} className="rounded-xl border border-white/10 px-3 py-2">
-                  <p className="text-sm font-medium">{row.reason.replaceAll('_', ' ')}</p>
-                  <p className="text-xs text-[#c5d0e0]">{SKIP[row.reason] ?? 'The engine skipped this one.'}</p>
+                  <p className="text-sm font-medium">{SKIP[row.reason] ?? row.reason.replaceAll('_', ' ')}</p>
                   <p className="mt-1 font-mono text-sm">{row.n} closed · {rMultiple(row.mean_r)}</p>
                 </li>
               ))}
@@ -567,7 +574,7 @@ export function DeskPage({ desk }: { desk: DeskSnapshot }) {
             <table className="w-full min-w-[720px] text-left text-sm">
               <thead className="text-xs uppercase tracking-wide text-[#8ea0b8]">
                 <tr>
-                  {['When', 'Strategy', 'Market', 'Side', 'Gate', 'Confidence', 'What happened'].map((heading) => (
+                  {['When', 'Rule', 'Market', 'Side', 'Safety check', 'Confidence', 'What happened'].map((heading) => (
                     <th key={heading} className="px-2 py-2 font-medium">{heading}</th>
                   ))}
                 </tr>
@@ -576,12 +583,12 @@ export function DeskPage({ desk }: { desk: DeskSnapshot }) {
                 {desk.signals.map((row) => (
                   <tr key={`${row.at}-${row.strategy}-${row.market}-${row.side}`} className="border-t border-white/10">
                     <td className="px-2 py-2 text-xs text-[#c5d0e0]">{stamp(row.at)}</td>
-                    <td className="px-2 py-2">{row.strategy}</td>
+                    <td className="px-2 py-2">{strategyName(row.strategy)}</td>
                     <td className="px-2 py-2">{row.market}</td>
                     <td className="px-2 py-2 capitalize">{row.side}</td>
-                    <td className="px-2 py-2">{row.verdict ? <Chip tone={toneFor(row.verdict)}>{row.verdict}</Chip> : '—'}</td>
+                    <td className="px-2 py-2">{row.verdict ? <Chip tone={toneFor(row.verdict)}>{verdictName(row.verdict)}</Chip> : '—'}</td>
                     <td className="px-2 py-2 font-mono">{row.confidence == null ? '—' : `${Math.round(row.confidence * 100)}%`}</td>
-                    <td className="px-2 py-2 text-[#c5d0e0]">{row.decision === 'trade' ? 'Taken into the shadow book' : (SKIP[row.skip_reason ?? ''] ?? row.skip_reason ?? 'Skipped')}</td>
+                    <td className="px-2 py-2 text-[#c5d0e0]">{row.decision === 'trade' ? 'Taken into the paper book' : (SKIP[row.skip_reason ?? ''] ?? row.skip_reason ?? 'Skipped')}</td>
                   </tr>
                 ))}
               </tbody>
@@ -592,10 +599,10 @@ export function DeskPage({ desk }: { desk: DeskSnapshot }) {
               <li key={`${row.at}-${row.strategy}-${row.market}-${row.side}`} className="rounded-xl border border-white/10 p-3 text-sm">
                 <div className="flex items-center justify-between gap-2">
                   <p className="font-medium">{row.market} {row.side}</p>
-                  {row.verdict ? <Chip tone={toneFor(row.verdict)}>{row.verdict}</Chip> : null}
+                  {row.verdict ? <Chip tone={toneFor(row.verdict)}>{verdictName(row.verdict)}</Chip> : null}
                 </div>
-                <p className="mt-1 text-xs text-[#c5d0e0]">{stamp(row.at)} · {STRATEGY[row.strategy] ?? row.strategy}</p>
-                <p className="mt-1 text-[#d5deea]">{row.decision === 'trade' ? 'Taken into the shadow book' : (SKIP[row.skip_reason ?? ''] ?? 'Skipped')}</p>
+                <p className="mt-1 text-xs text-[#c5d0e0]">{stamp(row.at)} · {strategyName(row.strategy)}</p>
+                <p className="mt-1 text-[#d5deea]">{row.decision === 'trade' ? 'Taken into the paper book' : (SKIP[row.skip_reason ?? ''] ?? 'Skipped')}</p>
               </li>
             ))}
           </ul>
@@ -615,11 +622,11 @@ export function DeskPage({ desk }: { desk: DeskSnapshot }) {
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <p className="font-medium">{plan.market} {plan.side}</p>
                     <div className="flex flex-wrap gap-2">
-                      {plan.verdict ? <Chip tone={toneFor(plan.verdict)}>{plan.verdict}</Chip> : null}
-                      {plan.outcome ? <Chip tone={toneFor(plan.outcome)}>{plan.outcome.replaceAll('_', ' ')}</Chip> : null}
+                      {plan.verdict ? <Chip tone={toneFor(plan.verdict)}>{verdictName(plan.verdict)}</Chip> : null}
+                      {plan.outcome ? <Chip tone={toneFor(plan.outcome)}>{verdictName(plan.outcome)}</Chip> : null}
                     </div>
                   </div>
-                  <p className="mt-1 text-xs text-[#c5d0e0]">{STRATEGY[plan.strategy ?? ''] ?? plan.strategy}</p>
+                  <p className="mt-1 text-xs text-[#c5d0e0]">{strategyName(plan.strategy)}</p>
                   <ul className="mt-3 space-y-2 text-sm">
                     {plan.legs.map((leg) => (
                       <li key={leg.role} className="flex items-center justify-between gap-3 border-t border-white/10 pt-2">
@@ -649,15 +656,15 @@ export function DeskPage({ desk }: { desk: DeskSnapshot }) {
         >
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
             <HealthStat label="Calibration slope" value="Not enough trades" note="A slope needs a week of closed results. None of these strategies have that." />
-            <HealthStat label="Routing" value={share(desk.health.routing_accuracy, 1)} note="Share of ideas that received a gate verdict." />
-            <HealthStat label="Signal escapes" value={String(desk.health.signal_escapes)} note="A take with no accept. The target is zero." />
+            <HealthStat label="Routing" value={share(desk.health.routing_accuracy, 1)} note="Share of ideas that received a safety check." />
+            <HealthStat label="Signal escapes" value={String(desk.health.signal_escapes)} note="A paper trade that never received a take-it. The target is zero." />
             <HealthStat label="False closes" value={String(desk.health.false_closes)} note="A close marked done without the fills. The target is zero." />
             <HealthStat label="Stale-data blocks" value={String(desk.health.stale_blocks)} note="Times a stale book stopped new entries. This recording had a fresh book." />
             <HealthStat label="Interruptions" value={String(desk.health.unnecessary_interruptions)} note="Not classified yet, so this stays at zero." />
           </div>
           <div className="mt-4 grid gap-3 sm:grid-cols-2">
-            <Mix title="Gate verdicts" mix={desk.health.gate_mix} hint="Accept, ask for more, or reject." />
-            <Mix title="Closer outcomes" mix={desk.health.close_mix} hint="How the taken trades were judged." />
+            <Mix title="Safety check" mix={plainMix(desk.health.gate_mix)} hint="Take it, needs another look, or don't take it." />
+            <Mix title="Closer outcomes" mix={plainMix(desk.health.close_mix)} hint="How the taken trades were judged." />
           </div>
         </Section>
 
@@ -705,10 +712,10 @@ export function DeskPage({ desk }: { desk: DeskSnapshot }) {
         <Section
           index="12"
           title="Controls"
-          lede={`The desk is at L${desk.autonomy.exercised} ${desk.autonomy.name}. The ceiling is L${desk.autonomy.cap}. A person has to confirm any promotion. It never happens by itself.`}
+          lede="A person has to confirm any promotion. It never happens by itself."
         >
           <p className="text-sm text-[#c5d0e0]">
-            L1 can read and keep the shadow book. It cannot pause a market or send a trade. L4, which would change the leverage cap or move money, is not available from this page.
+            {AUTONOMY_L1} Changing the leverage cap or moving money is not available from this page.
           </p>
           <div className="mt-4 flex flex-wrap gap-2">
             {['Pause new entries', 'Drain', 'Halt', 'Resume'].map((label) => (
@@ -748,7 +755,7 @@ function PositionCard({ row }: { row: DeskSnapshot['positions'][number] }) {
       <div className="flex items-start justify-between gap-3">
         <div>
           <p className="font-medium">{row.market} {row.side}</p>
-          <p className="text-xs text-[#c5d0e0]">{STRATEGY[row.strategy] ?? row.strategy}</p>
+          <p className="text-xs text-[#c5d0e0]">{strategyName(row.strategy)}</p>
         </div>
         {row.stop_in_plan ? <Chip tone="buy" title={row.stop_note}>Stop in the plan</Chip> : <Chip tone="sell">No stop</Chip>}
       </div>
@@ -772,6 +779,15 @@ function HealthStat({ label, value, note }: { label: string; value: string; note
       <p className="mt-1 text-xs leading-relaxed text-[#c5d0e0]">{note}</p>
     </div>
   );
+}
+
+function plainMix(mix: Record<string, number>): Record<string, number> {
+  const named: Record<string, number> = {};
+  for (const [key, count] of Object.entries(mix)) {
+    const label = verdictName(key);
+    named[label] = (named[label] ?? 0) + count;
+  }
+  return named;
 }
 
 function Mix({ title, mix, hint }: { title: string; mix: Record<string, number>; hint: string }) {

@@ -13,7 +13,7 @@ import json
 import sqlite3
 import types
 from dataclasses import fields, replace
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Any, TypeVar, Union, get_args, get_origin, get_type_hints
 
@@ -33,6 +33,7 @@ from pb_engine.models import (
     MarketSnapshot,
     OrderRow,
     PositionSnapshot,
+    PricePrint,
     RiskEvent,
     ShadowTrade,
     Signal,
@@ -54,6 +55,7 @@ Row = (
     | OrderRow
     | Fill
     | PositionSnapshot
+    | PricePrint
     | Equity
     | Funding
     | RiskEvent
@@ -87,6 +89,7 @@ _INSERT_TABLE: dict[type[Any], str] = {
     OrderRow: "hl_order",
     Fill: "hl_fill",
     PositionSnapshot: "hl_position",
+    PricePrint: "hl_price",
     Equity: "hl_equity",
     Funding: "hl_funding",
     RiskEvent: "hl_risk_event",
@@ -285,6 +288,16 @@ CREATE TABLE IF NOT EXISTS hl_position (
 );
 
 CREATE INDEX IF NOT EXISTS hl_position_ts ON hl_position (ts, market);
+
+CREATE TABLE IF NOT EXISTS hl_price (
+    id INTEGER PRIMARY KEY,
+    ts TEXT NOT NULL,
+    market TEXT NOT NULL,
+    mid REAL NOT NULL,
+    UNIQUE (ts, market)
+);
+
+CREATE INDEX IF NOT EXISTS hl_price_market_ts ON hl_price (market, ts);
 
 CREATE TABLE IF NOT EXISTS hl_equity (
     id INTEGER PRIMARY KEY,
@@ -535,6 +548,41 @@ class Store:
                 (keep,),
             )
         self._conn.commit()
+
+    def record_mids(self, mids: dict[str, float], now: datetime) -> int:
+        """Keep one mid per coin per minute. A second write in that minute is ignored."""
+
+        if now.tzinfo is None or now.utcoffset() is None:
+            raise ValueError("now must be timezone-aware")
+        bucket = now.astimezone(UTC).replace(second=0, microsecond=0).isoformat()
+        written = 0
+        for market in ("BTC", "ETH", "SOL"):
+            mid = mids.get(market)
+            if isinstance(mid, bool) or not isinstance(mid, (int, float)) or float(mid) <= 0:
+                continue
+            cursor = self._conn.execute(
+                """
+                INSERT INTO hl_price (ts, market, mid)
+                VALUES (?, ?, ?)
+                ON CONFLICT (ts, market) DO NOTHING
+                """,
+                (bucket, market, float(mid)),
+            )
+            written += int(cursor.rowcount)
+        self._conn.commit()
+        return written
+
+    def prune_prices(self, now: datetime, *, days: int = 8) -> int:
+        """Drop tape rows older than the keep window. The shadow book is not touched."""
+
+        if now.tzinfo is None or now.utcoffset() is None:
+            raise ValueError("now must be timezone-aware")
+        if days < 1:
+            raise ValueError("price tape keep must be at least 1 day")
+        cutoff = (now.astimezone(UTC) - timedelta(days=days)).isoformat()
+        cursor = self._conn.execute("DELETE FROM hl_price WHERE ts < ?", (cutoff,))
+        self._conn.commit()
+        return int(cursor.rowcount)
 
     def mirror_map(self) -> dict[tuple[str, int], int]:
         """Local ids already copied out. This table is not part of schema hl."""

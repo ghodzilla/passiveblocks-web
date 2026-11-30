@@ -1,3 +1,4 @@
+import { sydneyDayCount, sydneyMidnight } from '@/lib/hyperliquid/marks';
 import type { DeskSnapshot } from '@/lib/hyperliquid/types';
 import { openRegimeSql, storeProblem, type RegimeSql } from '@/lib/regime/db';
 
@@ -35,6 +36,9 @@ export type LiveRows = {
   clusterRisk: Record<string, number>;
   totalRisk: number;
   dailyPnl: number;
+  prices: { market: string; at: string; mid: number }[];
+  bookAtMidnight: number | null;
+  startedAt: string | null;
 };
 
 const EMPTY: LiveRows = {
@@ -69,6 +73,9 @@ const EMPTY: LiveRows = {
   clusterRisk: {},
   totalRisk: 0,
   dailyPnl: 0,
+  prices: [],
+  bookAtMidnight: null,
+  startedAt: null,
 };
 
 export function deskFromParts(rows: Partial<LiveRows> & { equityCount: number }): DeskSnapshot | null {
@@ -76,9 +83,12 @@ export function deskFromParts(rows: Partial<LiveRows> & { equityCount: number })
   const data = { ...EMPTY, ...rows };
   const pnl = data.latestEquity - START;
   const pct = pnl / START;
-  const shown = `${data.strategies.length} strategies shadow`;
+  const shown = `${data.strategies.length} rules in the paper book`;
+  const day = data.startedAt
+    ? sydneyDayCount(new Date(data.startedAt), new Date(data.heartbeatAt || data.latestEquityAt || Date.now()))
+    : data.windowDay;
   return {
-    headline: `Day ${data.windowDay} of 28 · SIMULATION · NOT VALIDATED · ${shown} · shadow P&L ${signedPct(pct)}`,
+    headline: `Day ${day} of 28 · SIMULATION · NOT VALIDATED · ${shown} · paper P&L ${signedPct(pct)}`,
     source: 'Live paper on public mainnet data. No orders were sent.',
     feed: 'live',
     as_of: data.latestEquityAt,
@@ -95,7 +105,7 @@ export function deskFromParts(rows: Partial<LiveRows> & { equityCount: number })
       halt: data.halt,
       drain: data.drain,
       pause_new_entries: data.pause,
-      window_day: data.windowDay,
+      window_day: day,
       window_days: 28,
     },
     pnl: {
@@ -161,6 +171,9 @@ export function deskFromParts(rows: Partial<LiveRows> & { equityCount: number })
     skip_pnl: [],
     plans: data.plans,
     events: data.events,
+    prices: data.prices,
+    book_at_midnight_usdc: data.bookAtMidnight,
+    started_at: data.startedAt,
     scorecard: {
       verdict: 'NOT VALIDATED',
       plain: 'Live paper is plumbing. It is not evidence of an edge.',
@@ -248,9 +261,10 @@ async function readRows(db: RegimeSql, equityCount: number): Promise<LiveRows> {
     target_px: unknown;
     size: unknown;
     funding: unknown;
+    opened: unknown;
   }>(
     `SELECT st.name AS strategy, sig.market, sig.side, sh.book, sh.entry_px,
-            sig.stop_px, sig.target_px, pl.size, sh.funding
+            sig.stop_px, sig.target_px, pl.size, sh.funding, sig.ts AS opened
      FROM hl.hl_shadow_trade sh
      JOIN hl.hl_signal sig ON sig.id = sh.signal_id
      JOIN hl.hl_strategy st ON st.id = sig.strategy_id
@@ -307,6 +321,13 @@ async function readRows(db: RegimeSql, equityCount: number): Promise<LiveRows> {
   const high = num(peak[0]?.peak, equity);
   const mappedPositions = positions.map((row) => position(row));
   const risk = openRisk(mappedPositions, equity);
+  const prices = await readPrices(db);
+  const midnight = sydneyMidnight(new Date()).toISOString();
+  const priorBook = await db.query<{ shadow_equity: unknown }>(
+    'SELECT shadow_equity FROM hl.hl_equity WHERE ts < $1 ORDER BY ts DESC LIMIT 1',
+    [midnight],
+  );
+  const firstEquity = await db.query<{ ts: unknown }>('SELECT ts FROM hl.hl_equity ORDER BY id ASC LIMIT 1');
   return {
     ...EMPTY,
     equityCount,
@@ -379,7 +400,24 @@ async function readRows(db: RegimeSql, equityCount: number): Promise<LiveRows> {
     clusterRisk: risk.clusters,
     totalRisk: risk.total,
     dailyPnl: 0,
+    prices,
+    bookAtMidnight: priorBook[0] ? num(priorBook[0].shadow_equity, START) : null,
+    startedAt: stamp(firstEquity[0]?.ts),
   };
+}
+
+async function readPrices(db: RegimeSql): Promise<LiveRows['prices']> {
+  try {
+    const tape = await db.query<{ market: string; ts: unknown; mid: unknown }>(
+      "SELECT market, ts, mid FROM hl.hl_price WHERE ts >= NOW() - INTERVAL '8 days' ORDER BY ts",
+    );
+    return tape
+      .map((row) => ({ market: row.market, at: stamp(row.ts) ?? '', mid: num(row.mid) }))
+      .filter((row) => row.at && row.mid > 0);
+  } catch (error) {
+    if (storeProblem(error) === 'missing_schema') return [];
+    throw error;
+  }
 }
 
 function position(row: {
@@ -392,6 +430,7 @@ function position(row: {
   target_px: unknown;
   size: unknown;
   funding: unknown;
+  opened: unknown;
 }): DeskSnapshot['positions'][number] {
   const entry = num(row.entry_px);
   const size = num(row.size);
@@ -405,6 +444,8 @@ function position(row: {
     stop: num(row.stop_px),
     target: num(row.target_px),
     notional_usdc: notional,
+    size,
+    opened: stamp(row.opened),
     funding_usdc: num(row.funding),
     counts_toward_limits: row.book === 'gated',
     stop_in_plan: num(row.stop_px) > 0,

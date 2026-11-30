@@ -104,7 +104,7 @@
       "text": "one simulated cycle; no orders"
     }
   ],
-  "headline": "Day 0 of 28 \u00b7 SIMULATION \u00b7 NOT VALIDATED \u00b7 4 strategies shadow \u00b7 shadow P&L -1.8%",
+  "headline": "Day 0 of 28 \u00b7 SIMULATION \u00b7 NOT VALIDATED \u00b7 4 rules in the paper book \u00b7 paper P&L -1.8%",
   "health": {
     "close_mix": {
       "verify_more": 2
@@ -227,7 +227,7 @@
   ],
   "pnl": {
     "gated_mean_r": null,
-    "note": "Closed shadow round trips only. An open take is not in this P&L.",
+    "note": "Closed paper-book round trips only. An open trade is not in this P&L.",
     "shadow_equity_usdc": 982.4117052016842,
     "shadow_pnl_pct": -0.017588294798315814,
     "shadow_pnl_usdc": -17.588294798315815,

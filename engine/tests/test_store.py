@@ -41,7 +41,6 @@ from pb_engine.models import (
 from pb_engine.store import _READ_TABLE, SQLITE_DDL, Store
 
 ROOT = Path(__file__).resolve().parents[1]
-MIGRATION = ROOT / "db" / "hl" / "001_init.sql"
 NOW = datetime(2026, 11, 28, 12, 0, tzinfo=UTC)
 DAY = date(2026, 11, 28)
 _SKIP_TOKENS = {"PRIMARY", "UNIQUE", "CHECK", "FOREIGN", "CONSTRAINT", "OR", "AND"}
@@ -73,7 +72,9 @@ def test_database_url_is_not_read(monkeypatch: pytest.MonkeyPatch, tmp_path: Pat
 
 
 def test_tables_and_columns_match_the_migration(tmp_path: Path) -> None:
-    postgres = _postgres_columns(MIGRATION.read_text(encoding="utf-8"))
+    folder = ROOT / "db" / "hl"
+    sql = "\n".join(path.read_text(encoding="utf-8") for path in sorted(folder.glob("*.sql")))
+    postgres = _postgres_columns(sql)
     assert set(postgres) == set(_READ_TABLE.values())
     assert set(_READ_TABLE) == {*INSERTABLE, Control}
     with Store(tmp_path / "book.sqlite3") as store:

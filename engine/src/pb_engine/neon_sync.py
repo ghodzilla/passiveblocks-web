@@ -21,6 +21,7 @@ Connect = Callable[[str], Any]
 _TABLES = (
     "hl_strategy",
     "hl_market",
+    "hl_price",
     "hl_signal",
     "hl_gate_decision",
     "hl_trade_plan",
@@ -44,6 +45,7 @@ _TABLES = (
 _CONFLICT = {
     "hl_strategy": ("name", "version", "asset_class"),
     "hl_market": ("as_of", "market"),
+    "hl_price": ("ts", "market"),
 }
 
 _FK = {
@@ -126,7 +128,10 @@ def mirror(store: Store, url: str, connect: Connect | None = None) -> int:
     written = 0
     try:
         _limit(conn)
+        skip_price = _price_table_missing(store, conn)
         for table in _TABLES:
+            if table == "hl_price" and skip_price:
+                continue
             written += _copy_new(store, conn, table, mapping, exits)
         written += _copy_control(store, conn)
         written += _update_closed_shadows(store, conn, mapping, exits)
@@ -153,6 +158,31 @@ def _connect(url: str) -> Any:
 
 def _limit(conn: Any) -> None:
     conn.execute(f"SET statement_timeout = {STATEMENT_TIMEOUT_MS}")
+
+
+def _price_table_missing(store: Store, conn: Any) -> bool:
+    """Skip the tape when Neon has not had 002 applied yet.
+
+    Heartbeats and the book still copy. No probe is sent when this
+    cycle has no new price rows.
+    """
+
+    pending = store.read(
+        "SELECT id FROM hl_price WHERE id NOT IN "
+        "(SELECT sqlite_id FROM hl_mirror_cursor WHERE table_name = 'hl_price') "
+        "LIMIT 1"
+    )
+    if not pending:
+        return False
+    try:
+        cursor = conn.execute(
+            "SELECT 1 FROM information_schema.tables "
+            "WHERE table_schema = 'hl' AND table_name = 'hl_price'"
+        )
+        found = cursor.fetchone()
+    except Exception:
+        return False
+    return found is None
 
 
 def _copy_new(

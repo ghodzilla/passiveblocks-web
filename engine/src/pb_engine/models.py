@@ -209,6 +209,16 @@ class PositionSnapshot:
 
 
 @dataclass(frozen=True, slots=True)
+class PricePrint:
+    """One public mid. One row per coin per minute. Not an order."""
+
+    ts: datetime
+    market: str
+    mid: float
+    id: int | None = None
+
+
+@dataclass(frozen=True, slots=True)
 class Equity:
     ts: datetime
     shadow_equity: float
@@ -316,6 +326,7 @@ INSERTABLE = (
     OrderRow,
     Fill,
     PositionSnapshot,
+    PricePrint,
     Equity,
     Funding,
     RiskEvent,
