@@ -1,15 +1,19 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
-import { DRUCK_ADD_GAIN, DRUCK_STOP_COST, DRUCK_STOP_MA, DRUCK_THEME_MAX, DRUCK_TRIM_MA } from './druck.config';
+import { DRUCK_ADD_GAIN, DRUCK_LIQUIDITY_MIN, DRUCK_STOP_COST, DRUCK_STOP_MA, DRUCK_THEME_MAX, DRUCK_TRIM_MA } from './druck.config';
 import { sampleStep, type DruckSnapshot } from './druck';
 import { toDruckPanel } from './druckPresent';
 import {
   COMPARISON_EMPTY,
   formatSydney,
+  gaugeNeedle,
+  LIQUIDITY_GAUGE_HALF,
   nextDruckRun,
   placeByLabel,
+  SPREAD_GAUGE_FLOOR,
   toControlRoom,
+  TREND_GAUGE_HALF,
   type ControlRoomModel,
 } from './controlRoom';
 
@@ -41,6 +45,53 @@ function redRoom(patch?: (snapshot: DruckSnapshot) => void, outcome: 'saved' | '
     record: panel.record,
   });
 }
+
+describe('gauge needle', () => {
+  it('keeps the pass line in the middle and clamps the ends', () => {
+    assert.equal(gaugeNeedle(0.1, 0.1, LIQUIDITY_GAUGE_HALF, true), 0.5);
+    assert.ok(gaugeNeedle(0.04, 0.1, LIQUIDITY_GAUGE_HALF, true) < 0.5);
+    assert.ok(gaugeNeedle(0.28, 0.1, LIQUIDITY_GAUGE_HALF, true) > 0.5);
+    assert.equal(gaugeNeedle(0.1 - LIQUIDITY_GAUGE_HALF, 0.1, LIQUIDITY_GAUGE_HALF, true), 0);
+    assert.equal(gaugeNeedle(0.1 + LIQUIDITY_GAUGE_HALF, 0.1, LIQUIDITY_GAUGE_HALF, true), 1);
+    assert.equal(gaugeNeedle(-2, 0.1, LIQUIDITY_GAUGE_HALF, true), 0);
+    assert.equal(gaugeNeedle(2, 0.1, LIQUIDITY_GAUGE_HALF, true), 1);
+    const step = gaugeNeedle(0.2, 0.1, LIQUIDITY_GAUGE_HALF, true) - 0.5;
+    const twoSteps = gaugeNeedle(0.3, 0.1, LIQUIDITY_GAUGE_HALF, true) - 0.5;
+    assert.ok(Math.abs(twoSteps - 2 * step) < 1e-12);
+
+    assert.equal(gaugeNeedle(3.4, 3.4, 3.4, false), 0.5);
+    assert.ok(gaugeNeedle(4.2, 3.4, 3.4, false) < 0.5);
+    assert.ok(gaugeNeedle(2.63, 3.4, 3.4, false) > 0.5);
+    assert.equal(gaugeNeedle(6.8, 3.4, 3.4, false), 0);
+    assert.equal(gaugeNeedle(0, 3.4, 3.4, false), 1);
+
+    assert.equal(gaugeNeedle(100, 100, 100 * TREND_GAUGE_HALF, true), 0.5);
+    assert.ok(gaugeNeedle(95, 100, 100 * TREND_GAUGE_HALF, true) < 0.5);
+    assert.equal(gaugeNeedle(110, 100, 100 * TREND_GAUGE_HALF, true), 1);
+    assert.equal(gaugeNeedle(90, 100, 100 * TREND_GAUGE_HALF, true), 0);
+
+    assert.equal(gaugeNeedle(Number.NaN, 1, 1, true), 0.5);
+    assert.equal(gaugeNeedle(1, 1, 0, true), 0.5);
+    assert.ok(SPREAD_GAUGE_FLOOR > 0);
+  });
+
+  it('sits the sample red week on the fail side of each line', () => {
+    const room = redRoom();
+    const read = sampleStep().snapshot?.read;
+    assert.ok(read);
+    const expected = {
+      liquidity: gaugeNeedle(read.liquidity, DRUCK_LIQUIDITY_MIN, LIQUIDITY_GAUGE_HALF, true),
+      credit: gaugeNeedle(read.spreadNow, read.spreadThen, Math.max(Math.abs(read.spreadThen), SPREAD_GAUGE_FLOOR), false),
+      trend: gaugeNeedle(read.spyPrice, read.spyMa200, read.spyMa200 * TREND_GAUGE_HALF, true),
+    };
+    for (const check of room.checks) {
+      const needle = expected[check.id as keyof typeof expected];
+      assert.equal(check.needle, needle);
+      assert.ok(check.needle < 0.5, `${check.id} needle ${check.needle}`);
+      assert.equal(check.pass, false);
+    }
+  });
+});
 
 describe('control room presentation', () => {
   it('formats the Sydney deadlines and the next Saturday-morning run', () => {

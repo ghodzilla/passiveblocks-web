@@ -196,10 +196,25 @@ function boardPct(value: number): string {
   return '0.0%';
 }
 
-/** Where the needle sits, 0 at the left and 1 at the right. Both results sit in the upper-right of the arc. */
-function needleFrom(pass: boolean, margin: number): number {
-  const span = Math.max(0, Math.min(1, margin));
-  return pass ? 0.78 + 0.16 * span : 0.68 + 0.18 * span;
+/** Liquidity gauge runs from 0.40 below the +0.10 line to 0.40 above it. */
+export const LIQUIDITY_GAUGE_HALF = 0.4;
+/** A spread gauge is at least this many percentage points either side of the old level. */
+export const SPREAD_GAUGE_FLOOR = 1;
+/** S&P gauge runs from 10% under the 200-day average to 10% over it. */
+export const TREND_GAUGE_HALF = 0.1;
+
+/**
+ * Needle on a semicircle, 0 at the left end and 1 at the right.
+ * The threshold is the middle. Better than the line moves right, worse moves left.
+ * `higherIsBetter` is false for credit spreads, where a lower number passes.
+ */
+export function gaugeNeedle(reading: number, threshold: number, halfSpan: number, higherIsBetter: boolean): number {
+  if (!(halfSpan > 0) || !Number.isFinite(reading) || !Number.isFinite(threshold)) return 0.5;
+  const signed = higherIsBetter ? reading - threshold : threshold - reading;
+  const raw = 0.5 + signed / (2 * halfSpan);
+  if (raw < 0) return 0;
+  if (raw > 1) return 1;
+  return raw;
 }
 
 function listingMoney(value: number, currency: 'AUD' | 'USD'): string {
@@ -492,7 +507,7 @@ function checksFor(snapshot: DruckSnapshot): CheckPill[] {
       detail: byId.get('liquidity')?.detail ?? 'Needs +0.10 or more.',
       value: `${liquiditySign}${read.liquidity.toFixed(2)}`,
       context: `needs ${floorSign}${DRUCK_LIQUIDITY_MIN.toFixed(2)} or more`,
-      needle: needleFrom(liquidityPass, Math.abs(read.liquidity - DRUCK_LIQUIDITY_MIN) / 0.4),
+      needle: gaugeNeedle(read.liquidity, DRUCK_LIQUIDITY_MIN, LIQUIDITY_GAUGE_HALF, true),
     },
     {
       id: 'credit',
@@ -501,7 +516,7 @@ function checksFor(snapshot: DruckSnapshot): CheckPill[] {
       detail: byId.get('credit')?.detail ?? 'US high-yield spreads now, against three months ago. Wider than three months ago fails this check.',
       value: `${read.spreadNow.toFixed(2)}%`,
       context: `was ${read.spreadThen.toFixed(2)}% three months ago`,
-      needle: needleFrom(creditPass, Math.abs(read.spreadNow - read.spreadThen) / Math.max(read.spreadThen, 0.5)),
+      needle: gaugeNeedle(read.spreadNow, read.spreadThen, Math.max(Math.abs(read.spreadThen), SPREAD_GAUGE_FLOOR), false),
     },
     {
       id: 'trend',
@@ -512,7 +527,9 @@ function checksFor(snapshot: DruckSnapshot): CheckPill[] {
       detail: byId.get('trend')?.detail ?? 'The S&P 500 has to be above its 200-day average.',
       value: read.spyPrice.toFixed(2),
       context: `200-day average ${read.spyMa200.toFixed(2)}`,
-      needle: needleFrom(trendPass, Math.abs(gap) / 0.04),
+      needle: read.spyMa200 > 0
+        ? gaugeNeedle(read.spyPrice, read.spyMa200, read.spyMa200 * TREND_GAUGE_HALF, true)
+        : 0.5,
     },
   ];
 }

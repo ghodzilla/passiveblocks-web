@@ -120,7 +120,7 @@ export function RegimeDashboard({
             {room.checks.map((check) => (
               <article key={check.id} className={`${CARD} px-4 pb-5 pt-4`} aria-label={`${GAUGE_TITLE[check.id] ?? check.label}: ${check.pass ? 'Pass' : 'Fail'}`}>
                 <h2 className="text-[15px] font-semibold text-white">{GAUGE_TITLE[check.id] ?? check.label}</h2>
-                <SemiGauge needle={check.needle} pass={check.pass} />
+                <SemiGauge needle={check.needle} />
                 <p className={`text-center text-3xl font-semibold tabular-nums ${check.pass ? 'text-[#3dd68c]' : 'text-[#fb7185]'}`}>{check.value}</p>
                 <p className="mt-1 text-center text-sm text-[#93a0b4]">{check.context}</p>
                 <p className="mt-4 text-center">
@@ -136,7 +136,7 @@ export function RegimeDashboard({
         )}
 
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-          <article className={`${CARD} px-4 py-4 sm:px-5`} aria-label="Book">
+          <article className={`${CARD} flex flex-col px-4 py-4 sm:px-5`} aria-label="Book">
             <h2 className="text-[15px] font-semibold text-white">Book</h2>
             <div className="mt-3 flex items-center gap-5">
               <Donut fraction={room.invested} label={room.investedLabel ?? '0%'} />
@@ -150,6 +150,20 @@ export function RegimeDashboard({
                   <dd className="font-medium tabular-nums text-white">{room.cash?.amountLabel ?? '—'}</dd>
                 </div>
               </dl>
+            </div>
+            <div className="mt-4 border-t border-white/10 pt-3">
+              <h3 className="text-xs text-[#93a0b4]">Since start</h3>
+              {room.chart.legend ? (
+                <p className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-sm">
+                  <span className="font-medium tabular-nums" style={{ color: since.colour }}>{room.chart.legend.book}</span>
+                  <span className="font-medium tabular-nums text-[#d5deea]">{room.chart.legend.mix}</span>
+                  <span className="font-medium tabular-nums text-[#7eb6ff]">{room.chart.legend.qqq}</span>
+                </p>
+              ) : (
+                <p className="mt-1 text-sm text-[#93a0b4]">{room.chart.empty ?? 'First comparison appears after the first filled week'}</p>
+              )}
+              {room.chart.legend ? <SlimBars points={room.chart.points} /> : null}
+              {room.chart.missing ? <p className="mt-1 text-xs text-[#fde68a]">{room.chart.missing}</p> : null}
             </div>
           </article>
 
@@ -201,21 +215,6 @@ export function RegimeDashboard({
             </ul>
           </section>
         ) : null}
-
-        <section aria-label="Book versus 60/40 and QQQ since start">
-          {room.chart.legend ? (
-            <div className="flex flex-wrap items-baseline gap-x-5 gap-y-1 text-sm">
-              <span className="text-[#93a0b4]">Since start</span>
-              <span className="font-medium tabular-nums" style={{ color: since.colour }}>{room.chart.legend.book}</span>
-              <span className="font-medium tabular-nums text-[#d5deea]">{room.chart.legend.mix}</span>
-              <span className="font-medium tabular-nums text-[#7eb6ff]">{room.chart.legend.qqq}</span>
-            </div>
-          ) : (
-            <p className="text-sm text-[#93a0b4]">{room.chart.empty ?? 'No comparison yet.'}</p>
-          )}
-          {room.chart.legend ? <SlimBars points={room.chart.points} /> : null}
-          {room.chart.missing ? <p className="mt-1 text-xs text-[#fde68a]">{room.chart.missing}</p> : null}
-        </section>
 
         {room.orders.length > 0 ? (
           <article className={`${CARD} px-4 py-4 sm:px-5`} aria-label="IBKR orders">
@@ -441,36 +440,38 @@ function ShieldIcon() {
   );
 }
 
-function SemiGauge({ needle, pass }: { needle: number; pass: boolean }) {
-  const colour = pass ? '#3dd68c' : '#fb7185';
+function gaugeArc(cx: number, cy: number, r: number, start: number, end: number): string {
+  const a1 = Math.PI * (1 - start);
+  const a2 = Math.PI * (1 - end);
+  const x1 = cx + r * Math.cos(a1);
+  const y1 = cy - r * Math.sin(a1);
+  const x2 = cx + r * Math.cos(a2);
+  const y2 = cy - r * Math.sin(a2);
+  return `M ${x1} ${y1} A ${r} ${r} 0 0 1 ${x2} ${y2}`;
+}
+
+function SemiGauge({ needle }: { needle: number }) {
   const cx = 100;
   const cy = 102;
   const r = 74;
-  const clamped = Math.max(0.04, Math.min(0.96, needle));
+  const clamped = Math.max(0, Math.min(1, needle));
   const angle = Math.PI * (1 - clamped);
   const x = cx + 52 * Math.cos(angle);
   const y = cy - 52 * Math.sin(angle);
-  const arc = `M ${cx - r} ${cy} A ${r} ${r} 0 0 1 ${cx + r} ${cy}`;
-  const ticks = [];
-  for (let i = 0; i <= 8; i += 1) {
-    const tick = Math.PI * (1 - i / 8);
-    ticks.push(
-      <line
-        key={i}
-        x1={cx + (r - 10) * Math.cos(tick)}
-        y1={cy - (r - 10) * Math.sin(tick)}
-        x2={cx + (r + 1) * Math.cos(tick)}
-        y2={cy - (r + 1) * Math.sin(tick)}
-        stroke="#070b10"
-        strokeWidth="2.5"
-        strokeLinecap="round"
-      />,
-    );
-  }
+  const mark = Math.PI / 2;
   return (
     <svg viewBox="0 0 200 124" className="mx-auto h-[7.25rem] w-full max-w-[230px]" aria-hidden>
-      <path d={arc} fill="none" stroke={colour} strokeWidth="14" strokeLinecap="round" />
-      {ticks}
+      <path d={gaugeArc(cx, cy, r, 0, 0.5)} fill="none" stroke="#fb7185" strokeWidth="14" strokeLinecap="butt" />
+      <path d={gaugeArc(cx, cy, r, 0.5, 1)} fill="none" stroke="#3dd68c" strokeWidth="14" strokeLinecap="butt" />
+      <line
+        x1={cx + (r - 18) * Math.cos(mark)}
+        y1={cy - (r - 18) * Math.sin(mark)}
+        x2={cx + (r + 8) * Math.cos(mark)}
+        y2={cy - (r + 8) * Math.sin(mark)}
+        stroke="#f8fafc"
+        strokeWidth="2.5"
+        strokeLinecap="round"
+      />
       <line x1={cx} y1={cy} x2={x} y2={y} stroke="#f8fafc" strokeWidth="3.5" strokeLinecap="round" />
       <circle cx={cx} cy={cy} r="7" fill="#121820" stroke="#f8fafc" strokeWidth="2.5" />
     </svg>
