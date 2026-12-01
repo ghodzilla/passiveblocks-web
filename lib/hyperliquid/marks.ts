@@ -132,6 +132,8 @@ export type MarkSummary = {
   today: number;
   todayPct: number;
   todayComplete: boolean;
+  todayPartial: boolean;
+  marksFresh: boolean;
   positions: {
     market: string;
     side: string;
@@ -194,7 +196,8 @@ export function summarise(input: {
   const latest = new Map(tapes.filter((row) => row.at && row.mid != null).map((row) => [row.market, row]));
   let freshUnrealised = 0;
   let todayExtra = 0;
-  let complete = true;
+  let marksFresh = true;
+  let todayKnown = true;
   const positions = input.positions.map((pos) => {
     const quote = latest.get(pos.market);
     const series = byMarket.get(pos.market) ?? [];
@@ -203,14 +206,15 @@ export function summarise(input: {
     const upnl = usable && quote?.mid != null ? unrealised(pos.side, pos.entry, pos.size, quote.mid) : null;
     const pct = usable && quote?.mid != null ? returnPct(pos.side, pos.entry, quote.mid) : null;
     if (!usable) {
-      complete = false;
+      marksFresh = false;
+      todayKnown = false;
     } else if (upnl != null) {
       freshUnrealised += upnl;
       const opened = pos.opened ? Date.parse(pos.opened) : Number.NaN;
       if (Number.isFinite(opened) && opened >= midnight) {
         todayExtra += upnl;
       } else if (!prior) {
-        complete = false;
+        todayKnown = false;
       } else {
         todayExtra += upnl - unrealised(pos.side, pos.entry, pos.size, prior.mid);
       }
@@ -234,21 +238,90 @@ export function summarise(input: {
   const realizedToday = input.book - input.bookAtMidnight;
   const today = realizedToday + todayExtra;
   const base = input.bookAtMidnight || input.start;
-  const marked = complete ? input.book + freshUnrealised : null;
+  const marked = marksFresh ? input.book + freshUnrealised : null;
   const since = marked == null ? null : marked - input.start;
+  const todayComplete = marksFresh && todayKnown;
   return {
     book: input.book,
     start: input.start,
     marked,
-    unrealised: complete ? freshUnrealised : null,
+    unrealised: marksFresh ? freshUnrealised : null,
     sinceStart: since,
     sinceStartPct: since == null || !input.start ? null : since / input.start,
     realizedToday,
     realizedTodayPct: base ? realizedToday / base : 0,
     today,
     todayPct: base ? today / base : 0,
-    todayComplete: complete,
+    todayComplete,
+    todayPartial: marksFresh && !todayKnown,
+    marksFresh,
     positions,
     tapes,
   };
+}
+
+export function equitySeries(input: {
+  start: number;
+  fills: { t: string | null; equity: number }[];
+  positions: { market: string; side: string; entry: number; size: number; opened: string | null }[];
+  prices: PricePoint[];
+}): { points: { t: number; equity: number }[]; historySince: number | null } {
+  const prices = input.prices
+    .map((row) => ({ market: row.market, at: Date.parse(row.at), mid: row.mid }))
+    .filter((row) => Number.isFinite(row.at) && row.mid > 0)
+    .sort((a, b) => a.at - b.at);
+  const fills = input.fills
+    .map((row) => ({ at: row.t ? Date.parse(row.t) : Number.NaN, equity: row.equity }))
+    .filter((row) => Number.isFinite(row.at))
+    .sort((a, b) => a.at - b.at);
+  if (!prices.length) {
+    return { points: fills.map((row) => ({ t: row.at, equity: row.equity })), historySince: null };
+  }
+  const first = prices[0].at;
+  const last = prices[prices.length - 1].at;
+  const times = new Set<number>();
+  for (const price of prices) times.add(price.at);
+  for (const fill of fills) {
+    if (fill.at >= first && fill.at <= last) times.add(fill.at);
+  }
+  const ordered = Array.from(times).sort((a, b) => a - b);
+  const lastMid = new Map<string, number>();
+  let cursor = 0;
+  const points: { t: number; equity: number }[] = [];
+  for (const t of ordered) {
+    while (cursor < prices.length && prices[cursor].at <= t) {
+      lastMid.set(prices[cursor].market, prices[cursor].mid);
+      cursor += 1;
+    }
+    const book = lastFill(fills, t) ?? input.start;
+    let unreal = 0;
+    for (const pos of input.positions) {
+      const opened = pos.opened ? Date.parse(pos.opened) : Number.NEGATIVE_INFINITY;
+      if (Number.isFinite(opened) && opened > t) continue;
+      const mid = lastMid.get(pos.market);
+      if (mid == null) continue;
+      unreal += unrealised(pos.side, pos.entry, pos.size, mid);
+    }
+    points.push({ t, equity: book + unreal });
+  }
+  return {
+    points: thinHours(points),
+    historySince: last - first < DAY_MS - SPAN_SLACK_MS ? first : null,
+  };
+}
+
+function lastFill(fills: { at: number; equity: number }[], t: number): number | null {
+  let book: number | null = null;
+  for (const fill of fills) {
+    if (fill.at > t) break;
+    book = fill.equity;
+  }
+  return book;
+}
+
+function thinHours(points: { t: number; equity: number }[]): { t: number; equity: number }[] {
+  if (points.length <= 180) return points;
+  const buckets = new Map<number, { t: number; equity: number }>();
+  for (const point of points) buckets.set(Math.floor(point.t / (60 * 60 * 1000)), point);
+  return Array.from(buckets.values());
 }

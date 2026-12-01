@@ -311,10 +311,6 @@ export function DeskPage({ desk }: { desk: DeskSnapshot }) {
       <style>{`
         .hl-grid {
           background-color: #070b10;
-          background-image:
-            linear-gradient(rgba(90, 200, 230, 0.05) 1px, transparent 1px),
-            linear-gradient(90deg, rgba(90, 200, 230, 0.05) 1px, transparent 1px);
-          background-size: 52px 52px;
         }
         .hl-panel {
           background: linear-gradient(180deg, rgba(16, 26, 36, 0.94), rgba(8, 12, 18, 0.96));
@@ -335,7 +331,8 @@ export function DeskPage({ desk }: { desk: DeskSnapshot }) {
             <Link href="/" className="shrink-0 rounded-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#34d399]">
               <Image src="/passiveblocks_logo_cropped.png" alt="PassiveBlocks" width={168} height={40} className="h-9 w-auto mix-blend-screen" priority />
             </Link>
-            <p className="min-w-0 text-sm leading-snug text-[#d5deea]">Paper desk</p>
+            <span className="hidden h-7 w-px bg-white/15 sm:block" aria-hidden />
+            <p className="min-w-0 text-sm text-[#d5deea]">Paper desk</p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <Link href="/private/regime" className="rounded-full border border-white/15 bg-[#0c1424] px-3 py-1.5 text-xs font-semibold text-[#f4f7fb] hover:bg-white/10">
@@ -358,7 +355,7 @@ export function DeskPage({ desk }: { desk: DeskSnapshot }) {
         </div>
       </header>
 
-      <main className="relative mx-auto max-w-[1440px] space-y-4 px-4 py-5 sm:px-6 sm:py-6">
+      <main className="relative mx-auto max-w-[1440px] space-y-5 px-4 py-6 sm:px-8 sm:py-8">
         <Checklist desk={desk} />
 
         <details className="group rounded-md border border-white/10 bg-[#0c1218]/80">
