@@ -6,20 +6,423 @@ import type { ChartPoint, ControlRoomModel, FilingCardModel, HoldingCard, Scorec
 
 const inter = Inter({ subsets: ['latin'], display: 'swap' });
 
-const CARD = 'rounded-2xl border border-white/10 bg-[#10192b]/90 shadow-[0_18px_50px_rgba(0,0,0,0.28)]';
+const CARD = 'rounded-2xl border border-white/10 bg-[#121820]';
 
-const TONE = {
-  coral: 'text-[#fb7185]',
-  amber: 'text-[#fbbf24]',
-  emerald: 'text-[#34d399]',
-  muted: 'text-[#c5d0e0]',
-} as const;
+const GAUGE_TITLE: Record<string, string> = {
+  liquidity: 'Liquidity',
+  credit: 'Credit spreads',
+  trend: 'S&P 500 trend',
+};
 
-const READ = {
-  green: { text: 'text-[#34d399]', stroke: '#34d399' },
-  amber: { text: 'text-[#fbbf24]', stroke: '#fbbf24' },
-  red: { text: 'text-[#fb7185]', stroke: '#fb7185' },
-} as const;
+const BADGE: Record<string, string> = {
+  green: 'bg-[#1fa86a]',
+  amber: 'bg-[#d89a2b]',
+  red: 'bg-[#e14b4b]',
+};
+
+const CALL: Record<HoldingCard['actionTone'], string> = {
+  buy: 'bg-[#2ebd7a] text-white',
+  hold: 'bg-[#243044] text-[#d5deea]',
+  trim: 'bg-[#ef6b74] text-white',
+  sell: 'bg-[#ef6b74] text-white',
+  wait: 'bg-[#d89a2b] text-white',
+};
+
+export function RegimeDashboard({
+  room,
+  csrf,
+  retired,
+}: {
+  room: ControlRoomModel;
+  csrf: string | null;
+  retired: string[];
+}) {
+  const passed = room.checks.filter((check) => check.pass).length;
+  const since = sinceStart(room);
+  const nextCheck = room.nextRun.split(',')[0];
+  const investedAud = room.sharesLabel ? room.sharesLabel.replace(/ in shares$/, '') : null;
+  const filingChip = room.freshness.find((line) => line.label === 'Duquesne 13F')?.value ?? null;
+
+  return (
+    <div className={`${inter.className} relative min-h-screen overflow-x-hidden bg-[#070b10] text-[#f4f7fb]`}>
+      <header className="relative border-b border-white/10 bg-[#070b10]/90 backdrop-blur-xl">
+        <div className="mx-auto flex max-w-[1440px] flex-col gap-3 px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-6">
+          <div className="flex min-w-0 items-center gap-3">
+            <Link href="/" className="shrink-0 rounded-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#3dd68c]">
+              <Image src="/passiveblocks_logo_cropped.png" alt="PassiveBlocks" width={168} height={40} className="h-9 w-auto mix-blend-screen" priority />
+            </Link>
+            <span className="h-5 w-px shrink-0 bg-white/20" aria-hidden />
+            <p className="min-w-0 text-sm text-[#d5deea]">Regime book</p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <Link href="/private/hyperliquid" className="rounded-full border border-white/15 px-3 py-1.5 text-xs font-semibold text-[#f4f7fb] hover:bg-white/10">
+              Hyperliquid desk
+            </Link>
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-white/15 px-3 py-1.5 text-xs font-semibold text-[#f4f7fb]">
+              <LockIcon />
+              Paper only
+            </span>
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-white/15 px-3 py-1.5 text-xs font-semibold text-[#f4f7fb]">
+              <ShieldIcon />
+              Not proven
+            </span>
+            <form method="POST" action="/api/regime/logout">
+              <button type="submit" className="px-2 py-1.5 text-xs text-[#c5d0e0] hover:text-[#f4f7fb]">
+                Log out
+              </button>
+            </form>
+          </div>
+        </div>
+      </header>
+
+      <main id="druck-book" className="relative mx-auto max-w-[1440px] space-y-4 px-4 py-5 sm:px-6 sm:py-6" data-druck-colour={room.colour ?? 'none'} data-invested={room.investedLabel ?? 'none'} data-fresh={room.freshTone}>
+        {room.banner ? (
+          <p role="status" className="rounded-xl border border-[#fb7185]/40 bg-[#fb7185]/15 px-4 py-3 text-sm leading-relaxed text-[#f4f7fb]">
+            {room.banner}
+          </p>
+        ) : null}
+
+        <section className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between" aria-label="Market read">
+          <div className="min-w-0">
+            <p className="text-sm text-[#93a0b4]">Market read</p>
+            <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1">
+              {room.colour && room.colourWord ? (
+                <span className={`rounded-md px-3 py-1 text-xl font-bold tracking-wide text-white ${BADGE[room.colour]}`}>
+                  {room.colourWord}
+                </span>
+              ) : (
+                <span className="rounded-md bg-[#243044] px-3 py-1 text-xl font-bold tracking-wide text-[#d5deea]">Waiting</span>
+              )}
+              <p className="text-lg font-semibold tracking-tight text-white">
+                {room.checks.length > 0 ? `${passed} of ${room.checks.length} checks pass` : 'No checks yet'}
+              </p>
+            </div>
+            <p className="mt-1 text-sm text-[#93a0b4]">
+              {room.capLabel ? room.capLabel : 'No cap until a week is saved'}
+              <span className="px-1.5" aria-hidden>·</span>
+              next check {nextCheck}
+            </p>
+          </div>
+          <div className="sm:text-right">
+            <p className="text-4xl font-semibold tracking-tight text-white tabular-nums sm:text-5xl">{room.bookValue ?? '—'}</p>
+            <p className="mt-1 text-sm font-semibold tabular-nums" style={{ color: since.colour }}>
+              {since.amount ? <span>{since.amount} </span> : null}
+              <span className={since.amount ? 'font-medium' : 'font-normal text-[#93a0b4]'}>{since.rest}</span>
+            </p>
+          </div>
+        </section>
+
+        {room.brake ? <p className="text-sm leading-relaxed text-[#fde68a]">{room.brake}</p> : null}
+        {room.skipped ? <p className="text-sm leading-relaxed text-[#fde68a]">{room.skipped}</p> : null}
+
+        {room.checks.length > 0 ? (
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+            {room.checks.map((check) => (
+              <article key={check.id} className={`${CARD} px-4 pb-5 pt-4`} aria-label={`${GAUGE_TITLE[check.id] ?? check.label}: ${check.pass ? 'Pass' : 'Fail'}`}>
+                <h2 className="text-[15px] font-semibold text-white">{GAUGE_TITLE[check.id] ?? check.label}</h2>
+                <SemiGauge needle={check.needle} pass={check.pass} />
+                <p className={`text-center text-3xl font-semibold tabular-nums ${check.pass ? 'text-[#3dd68c]' : 'text-[#fb7185]'}`}>{check.value}</p>
+                <p className="mt-1 text-center text-sm text-[#93a0b4]">{check.context}</p>
+                <p className="mt-4 text-center">
+                  <span className={`inline-flex min-w-[5.5rem] justify-center rounded-full px-5 py-1.5 text-sm font-semibold text-white ${check.pass ? 'bg-[#2ebd7a]' : 'bg-[#ef6b74]'}`}>
+                    {check.pass ? 'Pass' : 'Fail'}
+                  </span>
+                </p>
+              </article>
+            ))}
+          </div>
+        ) : (
+          <p className="text-sm text-[#93a0b4]">The three checks appear when the first week is saved.</p>
+        )}
+
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+          <article className={`${CARD} px-4 py-4 sm:px-5`} aria-label="Book">
+            <h2 className="text-[15px] font-semibold text-white">Book</h2>
+            <div className="mt-3 flex items-center gap-5">
+              <Donut fraction={room.invested} label={room.investedLabel ?? '0%'} />
+              <dl className="min-w-0 flex-1 space-y-3 text-sm">
+                <div className="flex items-baseline justify-between gap-3 border-b border-white/10 pb-2">
+                  <dt className="text-[#93a0b4]">Invested</dt>
+                  <dd className="font-medium tabular-nums text-white">{investedAud ?? '—'}</dd>
+                </div>
+                <div className="flex items-baseline justify-between gap-3">
+                  <dt className="text-[#93a0b4]">Cash</dt>
+                  <dd className="font-medium tabular-nums text-white">{room.cash?.amountLabel ?? '—'}</dd>
+                </div>
+              </dl>
+            </div>
+          </article>
+
+          <article className={`${CARD} px-4 py-4 sm:px-5`} aria-label="Holdings">
+            <h2 className="text-[15px] font-semibold text-white">Holdings</h2>
+            {room.cards.length === 0 ? (
+              <p className="mt-6 text-sm text-[#93a0b4]">No holdings yet. Nothing is bought before the first saved week.</p>
+            ) : (
+              <>
+                <ul className="mt-3 space-y-3 sm:hidden">
+                  {room.cards.map((card) => (
+                    <HoldingRow key={card.id} card={card} stacked />
+                  ))}
+                </ul>
+                <table className="mt-2 hidden w-full text-left text-sm sm:table">
+                  <caption className="sr-only">Holdings, weight, gain versus cost, and this week’s call. Open a ticker for the thesis.</caption>
+                  <thead className="sr-only">
+                    <tr>
+                      <th>Ticker</th>
+                      <th>Weight</th>
+                      <th>Gain</th>
+                      <th>Call</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {room.cards.map((card) => (
+                      <HoldingRow key={card.id} card={card} />
+                    ))}
+                  </tbody>
+                </table>
+              </>
+            )}
+          </article>
+        </div>
+
+        {room.watch.length > 0 ? (
+          <section aria-label="Waiting">
+            <h2 className="text-sm text-[#93a0b4]">Waiting</h2>
+            <ul className="mt-2 flex flex-wrap gap-2">
+              {room.watch.map((chip) => (
+                <li key={chip.symbol}>
+                  <span title={chip.name} className="inline-flex items-baseline gap-2 rounded-full border border-white/10 bg-[#121820] px-3 py-1 text-xs">
+                    <span className="font-semibold text-white">{chip.symbol}</span>
+                    <span className={chip.below ? 'text-[#fb7185]' : 'text-[#3dd68c]'}>{chip.text}</span>
+                    {chip.earningsFlag ? <span className="font-semibold text-[#fbbf24]" data-earnings-flag>{chip.earningsFlag}</span> : null}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </section>
+        ) : null}
+
+        <section aria-label="Book versus 60/40 and QQQ since start">
+          {room.chart.legend ? (
+            <div className="flex flex-wrap items-baseline gap-x-5 gap-y-1 text-sm">
+              <span className="text-[#93a0b4]">Since start</span>
+              <span className="font-medium tabular-nums" style={{ color: since.colour }}>{room.chart.legend.book}</span>
+              <span className="font-medium tabular-nums text-[#d5deea]">{room.chart.legend.mix}</span>
+              <span className="font-medium tabular-nums text-[#7eb6ff]">{room.chart.legend.qqq}</span>
+            </div>
+          ) : (
+            <p className="text-sm text-[#93a0b4]">{room.chart.empty ?? 'No comparison yet.'}</p>
+          )}
+          {room.chart.legend ? <SlimBars points={room.chart.points} /> : null}
+          {room.chart.missing ? <p className="mt-1 text-xs text-[#fde68a]">{room.chart.missing}</p> : null}
+        </section>
+
+        {room.orders.length > 0 ? (
+          <article className={`${CARD} px-4 py-4 sm:px-5`} aria-label="IBKR orders">
+            <div className="mb-3 flex items-center justify-between gap-3">
+              <h2 className="text-[15px] font-semibold text-white">IBKR orders</h2>
+              {room.orderText ? <CopyOrders text={room.orderText} /> : null}
+            </div>
+            <ul className="grid gap-3 sm:hidden">
+              {room.orders.map((order) => (
+                <li key={`${order.side}-${order.symbol}`} className="border-t border-white/5 pt-3 text-sm">
+                  <p className="font-semibold">
+                    <span className={order.side === 'BUY' ? 'text-[#3dd68c]' : 'text-[#fb7185]'}>{order.side}</span>
+                    {' '}{order.symbol}
+                    <span className="font-medium text-[#d5deea]"> · {order.qty}</span>
+                  </p>
+                  <p className="mt-1 text-[#93a0b4]">Limit {order.limitLabel} · {order.currency} · {order.type} · {order.tif}</p>
+                  <p className="mt-1 text-[#93a0b4]">Place by {order.placeBy}</p>
+                  <p className="mt-1 font-semibold text-[#fbbf24]">{order.status}</p>
+                </li>
+              ))}
+            </ul>
+            <div className="hidden overflow-x-auto sm:block">
+              <table className="w-full text-left text-sm">
+                <caption className="sr-only">Orders to type into IBKR. Nothing is sent from this page.</caption>
+                <thead className="text-xs text-[#93a0b4]">
+                  <tr>
+                    {['Side', 'Ticker', 'Qty', 'Type', 'Limit', 'Currency', 'Place by', 'Status'].map((heading) => (
+                      <th key={heading} className="pb-2 pr-3 font-medium">{heading}</th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {room.orders.map((order) => (
+                    <tr key={`${order.side}-${order.symbol}`} className="border-t border-white/5">
+                      <td className={`py-2 pr-3 font-semibold ${order.side === 'BUY' ? 'text-[#3dd68c]' : 'text-[#fb7185]'}`}>{order.side}</td>
+                      <td className="py-2 pr-3 font-medium">{order.symbol}</td>
+                      <td className="py-2 pr-3 tabular-nums">{order.qty}</td>
+                      <td className="py-2 pr-3 text-[#fbbf24]">{order.type}</td>
+                      <td className="py-2 pr-3 tabular-nums text-[#fbbf24]">{order.limitLabel}</td>
+                      <td className="py-2 pr-3">{order.currency}</td>
+                      <td className="py-2 pr-3 text-[#d5deea]">{order.placeBy}</td>
+                      <td className="py-2 font-semibold text-[#fbbf24]">{order.status}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            {room.cash?.untilFill ? <p className="mt-3 text-xs leading-relaxed text-[#93a0b4]">{room.cash.untilFill}</p> : null}
+            <p className="mt-3 text-xs leading-relaxed text-[#93a0b4]">{room.orderNote}</p>
+          </article>
+        ) : (
+          <p className="text-sm text-[#93a0b4]">{room.ordersEmpty || 'No orders this week.'}</p>
+        )}
+
+        <div className="space-y-2 pt-2">
+          <Fold label="Freshness" chip={room.freshWord}>
+            <dl className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+              {room.freshness.map((line) => (
+                <div key={line.label}>
+                  <dt className="text-xs text-[#93a0b4]">{line.label}</dt>
+                  <dd className="text-sm text-[#f4f7fb]">{line.value}</dd>
+                </div>
+              ))}
+            </dl>
+            {room.chart.note ? <p>{room.chart.note}</p> : null}
+            {room.record ? <p>{room.record}</p> : null}
+            {csrf ? (
+              <form method="POST" action="/api/regime/druck">
+                <input type="hidden" name="csrf" value={csrf} />
+                <button type="submit" className="rounded-full border border-white/15 px-3 py-1.5 text-xs font-semibold text-[#f4f7fb] hover:bg-white/10">
+                  Update
+                </button>
+              </form>
+            ) : (
+              <p className="text-xs">Update needs the session secret on the server.</p>
+            )}
+          </Fold>
+
+          <Fold label="13F" chip={filingChip} id="druck-13f">
+            <Filings card={room.filings} />
+          </Fold>
+
+          <Fold label="Shadow rules" id="druck-shadow">
+            <ShadowRules card={room.shadow} />
+          </Fold>
+
+          <Fold label="Paper rule">
+            <p>{room.paperRule}</p>
+          </Fold>
+
+          {room.scorecard.rows.length > 0 ? (
+            <Fold label="Scorecard">
+              <Scorecard card={room.scorecard} />
+            </Fold>
+          ) : null}
+
+          <Fold label="Not validated">
+            {room.about.map((line) => (
+              <p key={line}>{line}</p>
+            ))}
+          </Fold>
+
+          <Fold label="Retired books">
+            <ul className="space-y-2" id="retired-books">
+              {retired.map((line) => (
+                <li key={line}>{line}</li>
+              ))}
+            </ul>
+          </Fold>
+        </div>
+      </main>
+    </div>
+  );
+}
+
+function sinceStart(room: ControlRoomModel): { amount: string | null; rest: string; colour: string } {
+  const last = [...room.chart.points].reverse().find((point) => point.book != null);
+  if (!last || last.book == null) return { amount: null, rest: 'Since the first filled week', colour: '#93a0b4' };
+  const pct = last.book * 100;
+  const body = `${Math.abs(pct).toFixed(1)}%`;
+  if (pct > 0.0005) return { amount: `+${body}`, rest: 'since start', colour: '#3dd68c' };
+  if (pct < -0.0005) return { amount: `−${body}`, rest: 'since start', colour: '#fb7185' };
+  return { amount: '0.0%', rest: 'since start', colour: '#3dd68c' };
+}
+
+function gainColour(label: string | null): string {
+  if (!label) return '#93a0b4';
+  if (label.startsWith('+')) return '#3dd68c';
+  if (label.startsWith('−') || label.startsWith('-')) return '#fb7185';
+  return '#d5deea';
+}
+
+function callFace(card: HoldingCard): { word: string; size: string | null; tone: HoldingCard['actionTone'] } {
+  const word = card.actionTone === 'buy'
+    ? (card.action.startsWith('Add') ? 'Add' : 'Buy')
+    : card.actionTone === 'trim'
+      ? 'Trim'
+      : card.actionTone === 'sell'
+        ? 'Sell'
+        : card.actionTone === 'wait'
+          ? 'Wait'
+          : 'Hold';
+  const rest = card.action.startsWith(word) ? card.action.slice(word.length).replace(/^[\s·]+/, '') : card.action;
+  const size = !rest || rest === 'Hold' ? null : rest;
+  return { word, size, tone: card.actionTone };
+}
+
+function HoldingRow({ card, stacked = false }: { card: HoldingCard; stacked?: boolean }) {
+  const call = callFace(card);
+  const name = (
+    <details>
+      <summary
+        className="cursor-pointer list-none font-medium text-white [&::-webkit-details-marker]:hidden"
+        title={`${card.thesis} Sell if: ${card.sellIf}`}
+      >
+        {card.symbol}
+      </summary>
+      <p className="mt-1 max-w-xs text-xs leading-relaxed text-[#93a0b4]">{card.thesis}</p>
+      <p className="mt-1 max-w-xs text-xs leading-relaxed text-[#93a0b4]">Sell if: {card.sellIf}</p>
+    </details>
+  );
+  const flag = card.earnings.flag ? (
+    <p className="text-[11px] font-semibold text-[#fbbf24]" data-earnings-flag>{card.earnings.flag}</p>
+  ) : null;
+  const callCell = (
+    <div className="flex flex-col items-end gap-0.5">
+      <span className={`inline-flex justify-center rounded-full px-2.5 py-0.5 text-xs font-semibold ${CALL[call.tone]}`}>{call.word}</span>
+      {call.size ? <span className="whitespace-nowrap text-[11px] font-normal text-[#93a0b4]">{call.size}</span> : null}
+    </div>
+  );
+  if (stacked) {
+    return (
+      <li className="border-t border-white/5 pt-3" data-ticker={card.symbol}>
+        <div className="flex items-start justify-between gap-3">
+          <div>
+            {name}
+            {flag}
+          </div>
+          {callCell}
+        </div>
+        <dl className="mt-2 flex gap-6 text-sm">
+          <div>
+            <dt className="text-xs text-[#93a0b4]">Weight</dt>
+            <dd className="tabular-nums text-[#d5deea]">{card.weightLabel}</dd>
+          </div>
+          <div>
+            <dt className="text-xs text-[#93a0b4]">Gain</dt>
+            <dd className="tabular-nums font-medium" style={{ color: gainColour(card.gainLabel) }}>{card.gainLabel ?? '—'}</dd>
+          </div>
+        </dl>
+      </li>
+    );
+  }
+  return (
+    <tr className="border-t border-white/5" data-ticker={card.symbol}>
+      <td className="py-3 pr-3 align-middle">
+        {name}
+        {flag}
+      </td>
+      <td className="py-3 pr-3 align-middle tabular-nums text-[#d5deea]">{card.weightLabel}</td>
+      <td className="py-3 pr-3 align-middle tabular-nums font-medium" style={{ color: gainColour(card.gainLabel) }}>
+        {card.gainLabel ?? '—'}
+      </td>
+      <td className="py-3 text-right align-middle">{callCell}</td>
+    </tr>
+  );
+}
 
 function LockIcon() {
   return (
@@ -30,267 +433,206 @@ function LockIcon() {
   );
 }
 
-function WeightRing({ weight, label, colour }: { weight: number; label: string; colour: string }) {
-  const radius = 34;
-  const circ = 2 * Math.PI * radius;
-  const shown = Math.max(0, Math.min(1, weight));
+function ShieldIcon() {
   return (
-    <svg viewBox="0 0 92 92" className="mx-auto h-[92px] w-[92px]" role="img" aria-label={`${label} of the book`}>
-      <circle cx="46" cy="46" r={radius} fill="none" stroke="rgba(255,255,255,0.08)" strokeWidth="8" />
+    <svg viewBox="0 0 20 20" className="h-3.5 w-3.5" aria-hidden>
+      <path d="M10 2.5 16 5v5.2c0 3.2-2.3 5.5-6 7.3-3.7-1.8-6-4.1-6-7.3V5l6-2.5Z" fill="none" stroke="currentColor" strokeWidth="1.6" />
+    </svg>
+  );
+}
+
+function SemiGauge({ needle, pass }: { needle: number; pass: boolean }) {
+  const colour = pass ? '#3dd68c' : '#fb7185';
+  const cx = 100;
+  const cy = 102;
+  const r = 74;
+  const clamped = Math.max(0.04, Math.min(0.96, needle));
+  const angle = Math.PI * (1 - clamped);
+  const x = cx + 52 * Math.cos(angle);
+  const y = cy - 52 * Math.sin(angle);
+  const arc = `M ${cx - r} ${cy} A ${r} ${r} 0 0 1 ${cx + r} ${cy}`;
+  const ticks = [];
+  for (let i = 0; i <= 8; i += 1) {
+    const tick = Math.PI * (1 - i / 8);
+    ticks.push(
+      <line
+        key={i}
+        x1={cx + (r - 10) * Math.cos(tick)}
+        y1={cy - (r - 10) * Math.sin(tick)}
+        x2={cx + (r + 1) * Math.cos(tick)}
+        y2={cy - (r + 1) * Math.sin(tick)}
+        stroke="#070b10"
+        strokeWidth="2.5"
+        strokeLinecap="round"
+      />,
+    );
+  }
+  return (
+    <svg viewBox="0 0 200 124" className="mx-auto h-[7.25rem] w-full max-w-[230px]" aria-hidden>
+      <path d={arc} fill="none" stroke={colour} strokeWidth="14" strokeLinecap="round" />
+      {ticks}
+      <line x1={cx} y1={cy} x2={x} y2={y} stroke="#f8fafc" strokeWidth="3.5" strokeLinecap="round" />
+      <circle cx={cx} cy={cy} r="7" fill="#121820" stroke="#f8fafc" strokeWidth="2.5" />
+    </svg>
+  );
+}
+
+function Donut({ fraction, label }: { fraction: number; label: string }) {
+  const radius = 38;
+  const circ = 2 * Math.PI * radius;
+  const shown = Math.max(0, Math.min(1, fraction));
+  return (
+    <svg viewBox="0 0 120 120" className="h-28 w-28 shrink-0" role="img" aria-label={`${label} invested`}>
+      <circle cx="60" cy="60" r={radius} fill="none" stroke="#1c2836" strokeWidth="12" />
       <circle
-        cx="46"
-        cy="46"
+        cx="60"
+        cy="60"
         r={radius}
         fill="none"
-        stroke={colour}
-        strokeWidth="8"
+        stroke="#3dd68c"
+        strokeWidth="12"
         strokeLinecap="round"
-        strokeDasharray={`${circ * shown} ${circ * (1 - shown)}`}
-        transform="rotate(-90 46 46)"
+        strokeDasharray={`${circ * shown} ${circ}`}
+        transform="rotate(-90 60 60)"
       />
-      <text x="46" y="44" textAnchor="middle" fill="#f4f7fb" fontSize="16" fontWeight="600" fontFamily="Inter, system-ui, sans-serif">
+      <text x="60" y="56" textAnchor="middle" fill="#3dd68c" fontSize="18" fontWeight="700" fontFamily="Inter, system-ui, sans-serif">
         {label}
       </text>
-      <text x="46" y="60" textAnchor="middle" fill="#c5d0e0" fontSize="10" fontFamily="Inter, system-ui, sans-serif">
-        weight
+      <text x="60" y="74" textAnchor="middle" fill="#d5deea" fontSize="11" fontFamily="Inter, system-ui, sans-serif">
+        invested
       </text>
     </svg>
   );
 }
 
-function InvestedGauge({ weight, colour, label }: { weight: number; colour: ControlRoomModel['colour']; label: string }) {
-  const pct = Math.max(0, Math.min(1, weight));
-  const stroke = colour ? READ[colour].stroke : '#94a3b8';
-  const text = colour ? READ[colour].text : 'text-[#f4f7fb]';
-  const cx = 110;
-  const cy = 104;
-  const radius = 84;
-  const left = cx - radius;
-  const right = cx + radius;
-  const end = Math.PI * (1 - pct);
-  const ex = cx + radius * Math.cos(end);
-  const ey = cy - radius * Math.sin(end);
-  const track = `M ${left} ${cy} A ${radius} ${radius} 0 0 1 ${right} ${cy}`;
-  const value = pct <= 0.001 ? '' : `M ${left} ${cy} A ${radius} ${radius} 0 0 1 ${ex.toFixed(2)} ${ey.toFixed(2)}`;
+function SlimBars({ points }: { points: ChartPoint[] }) {
+  const last = [...points].reverse().find((point) => point.book != null || point.mix != null || point.qqq != null);
+  if (!last) return null;
+  const rows = [
+    { key: 'book', label: 'Book', value: last.book, colour: '#3dd68c' },
+    { key: 'mix', label: '60/40', value: last.mix, colour: '#d5deea' },
+    { key: 'qqq', label: 'QQQ', value: last.qqq, colour: '#7eb6ff' },
+  ];
+  const peak = Math.max(...rows.map((row) => Math.abs(row.value ?? 0)), 0.01);
   return (
-    <div className="mx-auto w-[220px] shrink-0">
-      <div className="relative">
-        <svg viewBox="0 0 220 124" className="w-full" role="img" aria-label={`${label} invested`}>
-          <path d={track} fill="none" stroke="rgba(255,255,255,0.12)" strokeWidth="16" strokeLinecap="round" />
-          {value ? <path d={value} fill="none" stroke={stroke} strokeWidth="16" strokeLinecap="round" /> : null}
-        </svg>
-        <div className="pointer-events-none absolute inset-x-0 top-[52px] text-center">
-          <p className={`text-3xl font-semibold tabular-nums leading-none ${text}`}>{label}</p>
-          <p className="mt-1 text-xs text-[#c5d0e0]">invested</p>
-        </div>
-      </div>
-      <div className="flex justify-between px-1 text-[11px] font-medium text-[#c5d0e0]">
-        <span>0%</span>
-        <span>100%</span>
-      </div>
-    </div>
-  );
-}
-
-function PriceScale({ card }: { card: HoldingCard }) {
-  return (
-    <div>
-      <div className="grid grid-cols-4 gap-1 text-center">
-        {card.levels.map((level) => (
-          <div key={level.key} title={level.title}>
-            <p className="text-[11px] font-semibold uppercase tracking-wide text-[#c5d0e0]">{level.label}</p>
-            <p className={`mt-1 text-sm font-semibold tabular-nums ${TONE[level.tone]}`}>{level.text}</p>
-            <p className="mt-0.5 min-h-[2rem] text-[11px] leading-tight text-[#c5d0e0]">{level.caption}</p>
+    <div className="mt-2 space-y-1.5" aria-hidden>
+      {rows.map((row) => {
+        const value = row.value ?? 0;
+        const width = `${Math.max(2, Math.min(100, (Math.abs(value) / peak) * 100))}%`;
+        return (
+          <div key={row.key} className="flex items-center gap-2">
+            <span className="w-10 text-[11px] text-[#93a0b4]">{row.label}</span>
+            <span className="h-1.5 flex-1 overflow-hidden rounded-full bg-[#1c2836]">
+              <span className="block h-full rounded-full" style={{ width, background: row.colour }} />
+            </span>
           </div>
-        ))}
-      </div>
-      <div className="relative mt-1 h-3">
-        <div className="absolute inset-x-0 top-1/2 h-1 -translate-y-1/2 rounded-full bg-white/10" />
-        <span
-          className="absolute top-1/2 h-2.5 w-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-[#fbbf24] ring-2 ring-[#10192b]"
-          style={{ left: `${card.marker * 100}%` }}
-          title={`Now ${card.priceLabel}`}
-        />
-      </div>
-      <p className="mt-1 text-center text-xs text-[#d5deea]">
-        Now {card.priceLabel} · {card.versus200}
-      </p>
-      {card.levelsNote ? <p className="mt-1 text-center text-xs leading-relaxed text-[#c5d0e0]">{card.levelsNote}</p> : null}
+        );
+      })}
     </div>
   );
 }
 
-function linePath(values: (number | null)[], xAt: (index: number) => number, yAt: (value: number) => number): string | null {
-  let path = '';
-  values.forEach((value, index) => {
-    if (value == null) return;
-    path += `${path ? ' L' : 'M'} ${xAt(index).toFixed(1)} ${yAt(value).toFixed(1)}`;
-  });
-  return path || null;
-}
-
-function ComparisonChart({ chart }: { chart: ControlRoomModel['chart'] }) {
-  if (chart.empty || chart.points.length < 2) {
-    return (
-      <div className="flex min-h-[200px] items-center justify-center rounded-xl border border-dashed border-white/15 px-6 text-center">
-        <p className="max-w-sm text-sm leading-relaxed text-[#d5deea]">{chart.empty ?? 'First comparison appears after the first filled week'}</p>
-      </div>
-    );
-  }
-  const width = 640;
-  const height = 196;
-  const pad = { l: 44, r: 12, t: 16, b: 28 };
-  const series = chart.points.flatMap((point) => [point.book, point.mix, point.qqq].filter((value): value is number => value != null));
-  const min = Math.min(0, ...series);
-  const max = Math.max(0, ...series);
-  const span = max - min || 0.01;
-  const yAt = (value: number) => pad.t + (1 - (value - min) / span) * (height - pad.t - pad.b);
-  const xAt = (index: number) => pad.l + (index / (chart.points.length - 1)) * (width - pad.l - pad.r);
-  const ticks = [max, (max + min) / 2, min];
-  const book = linePath(chart.points.map((point) => point.book), xAt, yAt);
-  const mix = linePath(chart.points.map((point) => point.mix), xAt, yAt);
-  const qqq = linePath(chart.points.map((point) => point.qqq), xAt, yAt);
-  const mid = Math.floor((chart.points.length - 1) / 2);
-  const last = chart.points.length - 1;
-  const labelIndexes = [0, mid, last].filter((index, position, all) => all.indexOf(index) === position);
+function Fold({
+  label,
+  chip,
+  children,
+  id,
+}: {
+  label: string;
+  chip?: string | null;
+  children: React.ReactNode;
+  id?: string;
+}) {
   return (
-    <div>
-      {chart.legend ? (
-        <ul className="mb-2 flex flex-wrap gap-x-4 gap-y-1 text-xs font-semibold">
-          <li className="text-[#34d399]">{chart.legend.book}</li>
-          <li className="text-[#fbbf24]">{chart.legend.mix}</li>
-          <li className="text-[#d5deea]">{chart.legend.qqq}</li>
-        </ul>
-      ) : null}
-      <svg viewBox={`0 0 ${width} ${height}`} className="w-full" role="img" aria-label="Book against 60/40 and QQQ since the first filled week">
-        {ticks.map((tick) => (
-          <g key={tick}>
-            <line x1={pad.l} x2={width - pad.r} y1={yAt(tick)} y2={yAt(tick)} stroke="rgba(255,255,255,0.08)" />
-            <text x={pad.l - 6} y={yAt(tick) + 3} textAnchor="end" fill="#c5d0e0" fontSize="11" fontFamily="Inter, system-ui, sans-serif">
-              {(tick * 100).toFixed(Math.abs(tick) >= 0.1 ? 0 : 1)}%
-            </text>
-          </g>
-        ))}
-        {qqq ? <path d={qqq} fill="none" stroke="#cbd5e1" strokeWidth="2.5" strokeLinejoin="round" strokeLinecap="round" /> : null}
-        {mix ? <path d={mix} fill="none" stroke="#fbbf24" strokeWidth="2.5" strokeLinejoin="round" strokeLinecap="round" /> : null}
-        {book ? <path d={book} fill="none" stroke="#34d399" strokeWidth="2.5" strokeLinejoin="round" strokeLinecap="round" /> : null}
-        {labelIndexes.map((index) => (
-          <text key={chart.points[index].date} x={xAt(index)} y={height - 8} textAnchor="middle" fill="#c5d0e0" fontSize="11" fontFamily="Inter, system-ui, sans-serif">
-            {chart.points[index].label}
-          </text>
-        ))}
-      </svg>
-      <table className="sr-only">
-        <caption>Change since the first filled week</caption>
-        <thead>
-          <tr>
-            <th>Date</th>
-            <th>Book</th>
-            <th>60/40</th>
-            <th>QQQ</th>
-          </tr>
-        </thead>
-        <tbody>
-          {chart.points.map((point: ChartPoint) => (
-            <tr key={point.date}>
-              <td>{point.date}</td>
-              <td>{point.book == null ? '—' : `${(point.book * 100).toFixed(2)}%`}</td>
-              <td>{point.mix == null ? '—' : `${(point.mix * 100).toFixed(2)}%`}</td>
-              <td>{point.qqq == null ? '—' : `${(point.qqq * 100).toFixed(2)}%`}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
+    <details className="group" id={id}>
+      <summary className="flex cursor-pointer list-none items-center gap-2 py-1.5 text-sm [&::-webkit-details-marker]:hidden">
+        <span className="text-xs text-[#7ef0ff] group-open:hidden" aria-hidden>▸</span>
+        <span className="hidden text-xs text-[#7ef0ff] group-open:inline" aria-hidden>▾</span>
+        <span className="rounded-full border border-white/15 bg-[#121820] px-2.5 py-1 text-xs font-semibold text-[#f4f7fb]">{label}</span>
+        {chip ? <span className="truncate text-xs text-[#93a0b4]">{chip}</span> : null}
+      </summary>
+      <div className="mb-2 ml-5 space-y-2 rounded-xl border border-white/10 bg-[#121820] px-3 py-3 text-sm leading-relaxed text-[#c5d0e0]">
+        {children}
+      </div>
+    </details>
   );
 }
 
 function Scorecard({ card }: { card: ScorecardModel }) {
   return (
-    <section className={`${CARD} p-4 sm:p-5`} id="druck-scorecard" data-druck-scorecard={card.empty ? 'empty' : 'ready'} aria-label={card.title}>
-      <h2 className="text-sm font-semibold">{card.title}</h2>
-      {card.empty ? (
-        <p className="mt-2 text-sm leading-relaxed text-[#d5deea]">{card.empty}</p>
-      ) : (
-        <ul className="mt-3 grid gap-2 sm:grid-cols-2">
-          {card.rows.map((row) => (
-            <li key={`${row.action}-${row.horizon}`} className="rounded-xl border border-white/10 bg-black/20 px-3 py-2">
-              <p className="text-sm font-semibold">{row.action} · {row.horizon}</p>
-              <p className="mt-1 text-sm leading-relaxed text-[#d5deea]">Hit rate {row.hitRate}. Extra vs SPY {row.extraSpy}. Vs AAA {row.extraAaa}.</p>
-              {row.caution ? <p className="mt-1 text-xs text-[#fde68a]">{row.caution}</p> : null}
-            </li>
-          ))}
-        </ul>
-      )}
-      <p className="mt-3 text-xs leading-relaxed text-[#c5d0e0]">{card.footnote}</p>
-    </section>
+    <div>
+      <p className="font-semibold text-[#f4f7fb]">{card.title}</p>
+      <ul className="mt-2 space-y-2">
+        {card.rows.map((row) => (
+          <li key={`${row.action}-${row.horizon}`}>
+            <p className="text-[#f4f7fb]">{row.action} · {row.horizon} · {row.hitRate}</p>
+            <p className="text-xs">Versus SPY {row.extraSpy} · versus AAA.AX {row.extraAaa}</p>
+            {row.caution ? <p className="text-xs text-[#fde68a]">{row.caution}</p> : null}
+          </li>
+        ))}
+      </ul>
+      <p className="mt-2 text-xs">{card.footnote}</p>
+    </div>
   );
 }
 
 function Filings({ card }: { card: FilingCardModel }) {
   return (
-    <section className={`${CARD} p-4 sm:p-5`} id="druck-13f" data-druck-13f={card.lines.length > 0 ? 'ready' : 'empty'} aria-label={card.title}>
-      <h2 className="text-sm font-semibold">{card.title}</h2>
-      <p className="mt-2 text-sm leading-relaxed text-[#d5deea]">{card.headline}</p>
+    <div data-druck-13f={card.lines.length > 0 ? 'ready' : 'empty'}>
+      <p className="text-[#f4f7fb]">{card.headline}</p>
       {card.flags.length > 0 ? (
-        <ul className="mt-3 grid gap-2">
+        <ul className="mt-2 space-y-1">
           {card.flags.map((flag) => (
-            <li key={flag} className="rounded-xl border border-[#fbbf24]/30 bg-[#fbbf24]/10 px-3 py-2 text-sm leading-relaxed text-[#fffbeb]" data-druck-13f-flag>
-              {flag}
-            </li>
+            <li key={flag} className="text-[#fde68a]" data-druck-13f-flag>{flag}</li>
           ))}
         </ul>
       ) : null}
       {card.lines.length > 0 ? (
-        <ul className="mt-3 grid gap-1 text-sm leading-relaxed text-[#d5deea]">
+        <ul className="mt-2 space-y-1">
           {card.lines.map((line) => (
             <li key={line}>{line}</li>
           ))}
         </ul>
       ) : null}
       {card.suggestions.length > 0 ? (
-        <ul className="mt-3 grid gap-1 text-sm leading-relaxed text-[#f4f7fb]">
+        <ul className="mt-2 space-y-1 text-[#f4f7fb]">
           {card.suggestions.map((line) => (
             <li key={line}>{line}</li>
           ))}
         </ul>
       ) : null}
-      <p className="mt-3 text-xs leading-relaxed text-[#c5d0e0]">{card.footnote}</p>
-    </section>
+      <p className="mt-2 text-xs">{card.footnote}</p>
+    </div>
   );
 }
 
 function ShadowRules({ card }: { card: ShadowCardModel }) {
   return (
-    <section className={`${CARD} p-4 sm:p-5`} id="druck-shadow" data-druck-shadow={card.lines.length > 0 ? 'ready' : 'empty'} aria-label={card.title}>
-      <h2 className="text-sm font-semibold">{card.title}</h2>
-      <p className="mt-2 text-sm leading-relaxed text-[#d5deea]">{card.headline}</p>
+    <div data-druck-shadow={card.lines.length > 0 ? 'ready' : 'empty'}>
+      <p className="text-[#f4f7fb]">{card.headline}</p>
       {card.lines.length > 0 ? (
-        <ul className="mt-3 grid gap-1 text-sm leading-relaxed text-[#f4f7fb] sm:grid-cols-2">
+        <ul className="mt-2 space-y-1 text-[#f4f7fb]">
           {card.lines.map((line) => (
             <li key={line.symbol}>{line.text}</li>
           ))}
         </ul>
       ) : null}
       {card.checks.length > 0 ? (
-        <ul className="mt-3 grid gap-1 text-xs leading-relaxed text-[#c5d0e0]">
+        <ul className="mt-2 space-y-1 text-xs">
           {card.checks.map((line) => (
             <li key={line}>{line}</li>
           ))}
         </ul>
       ) : null}
-      <h3 className="mt-4 text-sm font-semibold">{card.tableTitle}</h3>
+      <p className="mt-3 font-semibold text-[#f4f7fb]">{card.tableTitle}</p>
       {card.rows.length > 0 ? (
         <div className="mt-2 overflow-x-auto">
-          <table className="w-full min-w-[520px] text-left text-sm text-[#d5deea]">
-            <thead className="text-xs text-[#c5d0e0]">
+          <table className="w-full min-w-[520px] text-left text-sm">
+            <thead className="text-xs text-[#93a0b4]">
               <tr>
-                <th className="py-1 pr-3 font-medium">Window</th>
-                <th className="py-1 pr-3 font-medium">Book</th>
-                <th className="py-1 pr-3 font-medium">CAGR</th>
-                <th className="py-1 pr-3 font-medium">Worst fall</th>
-                <th className="py-1 pr-3 font-medium">Sharpe</th>
-                <th className="py-1 font-medium">Turnover</th>
+                {['Window', 'Book', 'CAGR', 'Worst fall', 'Sharpe', 'Turnover'].map((heading) => (
+                  <th key={heading} className="py-1 pr-3 font-medium">{heading}</th>
+                ))}
               </tr>
             </thead>
             <tbody>
@@ -308,348 +650,14 @@ function ShadowRules({ card }: { card: ShadowCardModel }) {
           </table>
         </div>
       ) : (
-        <p className="mt-2 text-sm leading-relaxed text-[#d5deea]">No backtest numbers are saved yet.</p>
+        <p className="mt-2">No backtest numbers are saved yet.</p>
       )}
-      <p className="mt-3 text-sm leading-relaxed text-[#f4f7fb]">{card.note}</p>
-      <ul className="mt-3 grid gap-1 text-xs leading-relaxed text-[#c5d0e0]">
+      <p className="mt-2 text-[#f4f7fb]">{card.note}</p>
+      <ul className="mt-2 space-y-1 text-xs">
         {card.caveats.map((line) => (
           <li key={line}>{line}</li>
         ))}
       </ul>
-    </section>
-  );
-}
-
-function EarningsBlock({ card }: { card: HoldingCard }) {
-  return (
-    <div className="mt-3 border-t border-white/10 pt-3 text-xs leading-relaxed text-[#d5deea]" data-earnings={card.symbol}>
-      {card.earnings.flag ? (
-        <p className="mb-1 font-semibold text-[#fbbf24]" data-earnings-flag>{card.earnings.flag}</p>
-      ) : null}
-      <p>{card.earnings.next}</p>
-      <p className="mt-1">{card.earnings.eps}</p>
-      <p className="mt-1">{card.earnings.revenue}</p>
-      <p className="mt-1">{card.earnings.revision}</p>
-    </div>
-  );
-}
-
-function actionClass(tone: HoldingCard['actionTone']): string {
-  if (tone === 'buy') return 'text-[#34d399]';
-  if (tone === 'trim') return 'text-[#fbbf24]';
-  if (tone === 'sell') return 'text-[#fb7185]';
-  if (tone === 'wait') return 'text-[#fbbf24]';
-  return 'text-[#f4f7fb]';
-}
-
-function dotClass(tone: HoldingCard['actionTone']): string {
-  if (tone === 'buy') return 'bg-[#34d399]';
-  if (tone === 'sell') return 'bg-[#fb7185]';
-  if (tone === 'trim' || tone === 'wait') return 'bg-[#fbbf24]';
-  return 'bg-[#93c5fd]';
-}
-
-export function RegimeDashboard({
-  room,
-  csrf,
-  retired,
-}: {
-  room: ControlRoomModel;
-  csrf: string | null;
-  retired: string[];
-}) {
-  const read = room.colour ? READ[room.colour] : null;
-  const freshClass = room.freshTone === 'fresh'
-    ? 'text-[#34d399]'
-    : room.freshTone === 'down'
-      ? 'text-[#fb7185]'
-      : 'text-[#fbbf24]';
-
-  return (
-    <div className={`${inter.className} relative min-h-screen overflow-x-hidden bg-[#070d18] text-[#f4f7fb]`}>
-      <div
-        aria-hidden
-        className="pointer-events-none absolute inset-x-0 top-0 h-[520px]"
-        style={{
-          background:
-            'radial-gradient(ellipse 70% 55% at 8% -10%, rgba(56,189,248,0.16), transparent 55%), radial-gradient(ellipse 42% 36% at 100% 0%, rgba(251,113,133,0.10), transparent 50%)',
-        }}
-      />
-      <header className="relative border-b border-white/10 bg-[#070d18]/80 backdrop-blur-xl">
-        <div className="mx-auto flex max-w-[1440px] flex-col gap-3 px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-6">
-          <div className="flex min-w-0 flex-col gap-1 sm:flex-row sm:items-center sm:gap-3">
-            <Link href="/" className="shrink-0 rounded-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#34d399]">
-              <Image src="/passiveblocks_logo_cropped.png" alt="PassiveBlocks" width={168} height={40} className="h-9 w-auto mix-blend-screen" priority />
-            </Link>
-            <p className="min-w-0 text-sm leading-snug text-[#d5deea]">Druckenmiller-style paper portfolio</p>
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <Link href="/private/hyperliquid" className="rounded-full border border-white/15 bg-[#0c1424] px-3 py-1.5 text-xs font-semibold text-[#f4f7fb] hover:bg-white/10">
-              Hyperliquid desk
-            </Link>
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-[#0c1424] px-3 py-1.5 text-xs font-semibold tracking-wide text-[#f4f7fb]">
-              <LockIcon />
-              Paper only · NOT VALIDATED
-            </span>
-            {csrf ? (
-              <form method="POST" action="/api/regime/druck">
-                <input type="hidden" name="csrf" value={csrf} />
-                <button
-                  type="submit"
-                  className="rounded-full border border-white/15 bg-white/5 px-3 py-1.5 text-xs font-semibold text-[#f4f7fb] hover:bg-white/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#34d399]"
-                >
-                  Update
-                </button>
-              </form>
-            ) : (
-              <p className="text-xs text-[#c5d0e0]">Update needs the session secret on the server.</p>
-            )}
-            <form method="POST" action="/api/regime/logout">
-              <button type="submit" className="px-2 py-1.5 text-xs text-[#c5d0e0] hover:text-[#f4f7fb]">
-                Log out
-              </button>
-            </form>
-          </div>
-        </div>
-      </header>
-
-      <main id="druck-book" className="relative mx-auto max-w-[1440px] space-y-4 px-4 py-5 sm:px-6 sm:py-6" data-druck-colour={room.colour ?? 'none'} data-invested={room.investedLabel ?? 'none'} data-fresh={room.freshTone}>
-        {room.banner ? (
-          <p role="status" className="rounded-2xl border border-[#fb7185]/40 bg-[#fb7185]/15 px-4 py-3 text-sm leading-relaxed text-[#f4f7fb]">
-            {room.banner}
-          </p>
-        ) : null}
-
-        <section className={`${CARD} px-4 py-5 sm:px-6`}>
-          <div className="flex flex-col gap-6 lg:flex-row lg:items-center lg:justify-between">
-            <div className="min-w-0">
-              <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">
-                {room.headlineWait || !room.colourWord || !read ? (
-                  'Market read: waiting for the first week'
-                ) : (
-                  <>
-                    Market read: <span className={read.text}>{room.colourWord}</span>
-                    {room.investedLabel ? <span> — {room.investedLabel} invested</span> : null}
-                  </>
-                )}
-              </h1>
-              {room.sharesLabel ? <p className="mt-1 text-sm text-[#d5deea]">{room.sharesLabel}</p> : null}
-              {room.checks.length > 0 ? (
-                <ul className="mt-4 flex flex-wrap gap-2">
-                  {room.checks.map((check) => (
-                    <li key={check.id}>
-                      <span
-                        title={check.detail}
-                        aria-label={`${check.pass ? 'Passed' : 'Failed'}: ${check.label}. ${check.detail}`}
-                        className={`inline-flex max-w-full items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-semibold ${check.pass ? 'border-[#34d399]/40 text-[#34d399]' : 'border-[#fb7185]/40 text-[#fb7185]'}`}
-                      >
-                        <span aria-hidden>{check.pass ? '✓' : '✕'}</span>
-                        {check.label}
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-              ) : (
-                <p className="mt-3 text-sm text-[#d5deea]">The three checks appear when the first week is saved.</p>
-              )}
-              <p className="mt-3 text-sm text-[#d5deea]">
-                Next run <span className="font-medium text-[#f4f7fb]">{room.nextRun}</span>
-                <span className="px-1.5" aria-hidden>·</span>
-                <span className={`font-semibold ${freshClass}`}>{room.freshWord}</span>
-              </p>
-              {room.brake ? <p className="mt-2 max-w-2xl text-sm leading-relaxed text-[#fde68a]">{room.brake}</p> : null}
-              {room.skipped ? <p className="mt-2 max-w-2xl text-sm leading-relaxed text-[#fde68a]">{room.skipped}</p> : null}
-            </div>
-            <InvestedGauge weight={room.invested} colour={room.colour} label={room.investedLabel ?? '0%'} />
-          </div>
-        </section>
-
-        <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
-          <Scorecard card={room.scorecard} />
-          <Filings card={room.filings} />
-        </div>
-
-        <ShadowRules card={room.shadow} />
-
-        {room.cards.length > 0 || room.cash ? (
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-5">
-            {room.cards.map((card) => (
-              <article key={card.id} className={`${CARD} flex flex-col p-4`} data-ticker={card.symbol}>
-                <div className="flex items-center justify-between gap-2">
-                  <p className="flex items-center gap-2 font-semibold tracking-wide">
-                    <span aria-hidden className={`h-2 w-2 rounded-full ${dotClass(card.actionTone)}`} />
-                    {card.symbol}
-                  </p>
-                  <p className="text-sm font-semibold tabular-nums text-[#d5deea]">{card.weightLabel}</p>
-                </div>
-                <div className="mt-3">
-                  <WeightRing weight={card.weight} label={card.weightLabel} colour={card.actionTone === 'sell' ? '#fb7185' : card.actionTone === 'trim' ? '#fbbf24' : '#34d399'} />
-                </div>
-                <p className={`mt-3 text-center text-sm font-semibold leading-snug ${actionClass(card.actionTone)}`}>{card.action}</p>
-                <p className={`mt-1 text-center text-xs leading-relaxed ${card.themeHot ? 'text-[#fb7185]' : 'text-[#c5d0e0]'}`}>{card.themeText}</p>
-                <div className="mt-4">
-                  <PriceScale card={card} />
-                </div>
-                <EarningsBlock card={card} />
-              </article>
-            ))}
-            {room.cash ? (
-              <article className={`${CARD} flex flex-col p-4`} data-ticker={room.cash.symbol}>
-                <div className="flex items-center justify-between gap-2">
-                  <p className="font-semibold">Cash</p>
-                  <p className="text-xs text-[#c5d0e0]">{room.cash.symbol}</p>
-                </div>
-                <div className="mt-3">
-                  <WeightRing weight={room.cash.weight} label={room.cash.weightLabel} colour="#34d399" />
-                </div>
-                <p className="mt-3 text-center text-2xl font-semibold tabular-nums text-[#f4f7fb]">{room.cash.amountLabel}</p>
-                <p className="mt-1 text-center text-sm text-[#34d399]">{room.cash.caption}</p>
-                {room.cash.priceLabel ? <p className="mt-2 text-center text-xs text-[#c5d0e0]">{room.cash.priceLabel}</p> : null}
-                {room.cash.untilFill ? <p className="mt-2 text-center text-xs leading-relaxed text-[#d5deea]">{room.cash.untilFill}</p> : null}
-              </article>
-            ) : null}
-          </div>
-        ) : (
-          <section className={`${CARD} px-4 py-8 text-center text-sm text-[#d5deea]`}>
-            No holdings yet. Nothing is bought before the first saved week.
-          </section>
-        )}
-
-        {room.watch.length > 0 ? (
-          <section className={`${CARD} px-4 py-4 sm:px-5`} aria-label="Watching">
-            <h2 className="text-sm font-semibold">Watching</h2>
-            <p className="mt-1 text-sm text-[#d5deea]">These names are at 0%. A name under its 200-day average is not bought.</p>
-            <ul className="mt-3 flex flex-wrap gap-2">
-              {room.watch.map((chip) => (
-                <li key={chip.symbol}>
-                  <span title={chip.name} className="inline-flex items-baseline gap-2 rounded-full border border-white/10 bg-black/20 px-3 py-1.5 text-sm">
-                    <span className="font-semibold">{chip.symbol}</span>
-                    <span className={chip.below ? 'text-[#fb7185]' : 'text-[#34d399]'}>{chip.text}</span>
-                    {chip.earningsFlag ? <span className="font-semibold text-[#fbbf24]" data-earnings-flag>{chip.earningsFlag}</span> : null}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          </section>
-        ) : null}
-
-        <div className="grid grid-cols-1 gap-4 xl:grid-cols-5">
-          <section className={`${CARD} p-4 sm:p-5 xl:col-span-2`}>
-            <div className="mb-3 flex items-center justify-between gap-3">
-              <h2 className="text-sm font-semibold">Book vs 60/40 vs QQQ</h2>
-              <span className="rounded-full border border-white/10 px-2.5 py-1 text-[11px] font-semibold text-[#d5deea]">Since inception</span>
-            </div>
-            <ComparisonChart chart={room.chart} />
-            {room.chart.missing ? <p className="mt-2 text-xs leading-relaxed text-[#fde68a]">{room.chart.missing}</p> : null}
-            {room.record ? <p className="mt-3 text-sm leading-relaxed text-[#d5deea]">{room.record}</p> : null}
-            <p className="mt-3 text-xs leading-relaxed text-[#c5d0e0]">{room.chart.note}</p>
-          </section>
-
-          <section className={`${CARD} p-4 sm:p-5 xl:col-span-3`}>
-            <div className="mb-3 flex items-center justify-between gap-3">
-              <h2 className="text-sm font-semibold">IBKR order list</h2>
-              {room.orderText ? <CopyOrders text={room.orderText} /> : null}
-            </div>
-            {room.orders.length === 0 ? (
-              <p className="text-sm text-[#d5deea]">{room.ordersEmpty}</p>
-            ) : (
-              <>
-                <ul className="grid gap-3 xl:hidden">
-                  {room.orders.map((order) => (
-                    <li key={`${order.side}-${order.symbol}`} className="rounded-xl border border-white/10 bg-black/20 px-3 py-3 text-sm">
-                      <p className="font-semibold">
-                        <span className={order.side === 'BUY' ? 'text-[#34d399]' : 'text-[#fb7185]'}>{order.side}</span>
-                        {' '}{order.symbol}
-                        <span className="font-medium text-[#d5deea]"> · {order.qty} shares</span>
-                      </p>
-                      <p className="mt-1 text-[#d5deea]">Limit {order.limitLabel} · {order.currency} · {order.type} · {order.tif}</p>
-                      <p className="mt-1 text-[#d5deea]">Place by {order.placeBy}</p>
-                      <p className="mt-1 font-semibold text-[#fbbf24]">{order.status}</p>
-                    </li>
-                  ))}
-                </ul>
-                <div className="hidden xl:block">
-                  <table className="w-full text-left text-sm">
-                    <caption className="sr-only">Orders to type into IBKR. Nothing is sent from this page.</caption>
-                    <thead className="text-[11px] font-semibold uppercase tracking-wide text-[#c5d0e0]">
-                      <tr>
-                        <th className="pb-2 pr-3 font-semibold">Side</th>
-                        <th className="pb-2 pr-3 font-semibold">Ticker</th>
-                        <th className="pb-2 pr-3 font-semibold">Qty</th>
-                        <th className="pb-2 pr-3 font-semibold">Type</th>
-                        <th className="pb-2 pr-3 font-semibold">Limit</th>
-                        <th className="pb-2 pr-3 font-semibold">Currency</th>
-                        <th className="pb-2 pr-3 font-semibold">Place by</th>
-                        <th className="pb-2 font-semibold">Status</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {room.orders.map((order) => (
-                        <tr key={`${order.side}-${order.symbol}`} className="border-t border-white/10">
-                          <td className={`py-2.5 pr-3 font-semibold ${order.side === 'BUY' ? 'text-[#34d399]' : 'text-[#fb7185]'}`}>{order.side}</td>
-                          <td className="py-2.5 pr-3 font-medium">{order.symbol}</td>
-                          <td className="py-2.5 pr-3 tabular-nums">{order.qty}</td>
-                          <td className="py-2.5 pr-3 text-[#fbbf24]">{order.type}</td>
-                          <td className="py-2.5 pr-3 tabular-nums text-[#fbbf24]">{order.limitLabel}</td>
-                          <td className="py-2.5 pr-3">{order.currency}</td>
-                          <td className="py-2.5 pr-3 text-[#d5deea]">{order.placeBy}</td>
-                          <td className="py-2.5 font-semibold text-[#fbbf24]">{order.status}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              </>
-            )}
-            <p className="mt-3 text-xs leading-relaxed text-[#c5d0e0]">{room.orderNote}</p>
-          </section>
-        </div>
-
-        <section className={`${CARD} px-4 py-4 sm:px-5`} aria-label="Data freshness">
-          <h2 className="text-sm font-semibold">Where the numbers come from</h2>
-          <dl className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
-            {room.freshness.map((line) => {
-              const tone = line.value.startsWith('failed')
-                ? 'text-[#fb7185]'
-                : line.value.startsWith('succeeded')
-                  ? 'text-[#34d399]'
-                  : 'text-[#f4f7fb]';
-              return (
-                <div key={line.label}>
-                  <dt className="text-[11px] font-semibold uppercase tracking-wide text-[#c5d0e0]">{line.label}</dt>
-                  <dd className={`mt-1 text-sm font-medium ${tone}`}>{line.value}</dd>
-                </div>
-              );
-            })}
-          </dl>
-        </section>
-
-        <p className="rounded-2xl border border-[#fbbf24]/30 bg-[#fbbf24]/10 px-4 py-3 text-sm leading-relaxed text-[#fffbeb]">
-          {room.paperRule}
-        </p>
-
-        <details className={`${CARD} px-4 sm:px-5`}>
-          <summary className="cursor-pointer list-none py-3 text-sm font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#34d399] [&::-webkit-details-marker]:hidden">
-            Not validated, and how the rules work
-          </summary>
-          <div className="space-y-3 pb-4 text-sm leading-relaxed text-[#d5deea]">
-            {room.about.map((line) => (
-              <p key={line}>{line}</p>
-            ))}
-          </div>
-        </details>
-
-        <details className={`${CARD} px-4 sm:px-5`}>
-          <summary className="cursor-pointer list-none py-3 text-sm font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#34d399] [&::-webkit-details-marker]:hidden">
-            Retired books
-          </summary>
-          <ul className="space-y-2 pb-4 text-sm leading-relaxed text-[#d5deea]" id="retired-books">
-            {retired.map((line) => (
-              <li key={line}>{line}</li>
-            ))}
-          </ul>
-        </details>
-      </main>
     </div>
   );
 }

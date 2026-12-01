@@ -7,6 +7,7 @@ import type { ShadowCardModel } from './druckShadowPresent';
 import {
   DRUCK_ADD_GAIN,
   DRUCK_CASH_SYMBOL,
+  DRUCK_LIQUIDITY_MIN,
   DRUCK_STOP_COST,
   DRUCK_STOP_MA,
   DRUCK_THEME_MAX,
@@ -53,6 +54,10 @@ export interface HoldingCard {
   themeText: string;
   themeHot: boolean;
   earnings: EarningsCardCopy;
+  /** Signed percent versus average cost. Null until a cost exists. */
+  gainLabel: string | null;
+  thesis: string;
+  sellIf: string;
 }
 
 export interface WatchChip {
@@ -99,6 +104,10 @@ export interface CheckPill {
   label: string;
   pass: boolean;
   detail: string;
+  /** Gauge face: the reading, one line of context, and needle from 0 (left) to 1 (right). */
+  value: string;
+  context: string;
+  needle: number;
 }
 
 export interface FreshLine {
@@ -115,6 +124,10 @@ export interface ControlRoomModel {
   invested: number;
   investedLabel: string | null;
   sharesLabel: string | null;
+  /** Whole-book value in Australian dollars, with cents. Null before a week exists. */
+  bookValue: string | null;
+  /** Colour cap already on the snapshot, for example "Max 25% invested". */
+  capLabel: string | null;
   brake: string | null;
   skipped: string | null;
   checks: CheckPill[];
@@ -168,6 +181,25 @@ function audDollars(value: number): string {
   const rounded = Math.round(value);
   const body = Math.abs(rounded).toLocaleString('en-AU');
   return `${rounded < 0 ? '-' : ''}A$${body}`;
+}
+
+function audCents(value: number): string {
+  const body = Math.abs(value).toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  return `${value < 0 ? '-' : ''}A$${body}`;
+}
+
+function boardPct(value: number): string {
+  const pct = value * 100;
+  const body = `${Math.abs(pct).toFixed(1)}%`;
+  if (pct > 0.0005) return `+${body}`;
+  if (pct < -0.0005) return `−${body}`;
+  return '0.0%';
+}
+
+/** Where the needle sits, 0 at the left and 1 at the right. Both results sit in the upper-right of the arc. */
+function needleFrom(pass: boolean, margin: number): number {
+  const span = Math.max(0, Math.min(1, margin));
+  return pass ? 0.78 + 0.16 * span : 0.68 + 0.18 * span;
 }
 
 function listingMoney(value: number, currency: 'AUD' | 'USD'): string {
@@ -451,18 +483,25 @@ function checksFor(snapshot: DruckSnapshot): CheckPill[] {
   const gap = read.spyMa200 > 0 ? read.spyPrice / read.spyMa200 - 1 : 0;
   const trendPass = byId.get('trend')?.pass ?? gap >= 0;
   const liquiditySign = read.liquidity > 0 ? '+' : '';
+  const floorSign = DRUCK_LIQUIDITY_MIN > 0 ? '+' : '';
   return [
     {
       id: 'liquidity',
       label: `Liquidity ${liquiditySign}${read.liquidity.toFixed(2)}`,
       pass: liquidityPass,
       detail: byId.get('liquidity')?.detail ?? 'Needs +0.10 or more.',
+      value: `${liquiditySign}${read.liquidity.toFixed(2)}`,
+      context: `needs ${floorSign}${DRUCK_LIQUIDITY_MIN.toFixed(2)} or more`,
+      needle: needleFrom(liquidityPass, Math.abs(read.liquidity - DRUCK_LIQUIDITY_MIN) / 0.4),
     },
     {
       id: 'credit',
       label: `Spreads ${read.spreadNow.toFixed(2)}% vs ${read.spreadThen.toFixed(2)}%`,
       pass: creditPass,
       detail: byId.get('credit')?.detail ?? 'US high-yield spreads now, against three months ago. Wider than three months ago fails this check.',
+      value: `${read.spreadNow.toFixed(2)}%`,
+      context: `was ${read.spreadThen.toFixed(2)}% three months ago`,
+      needle: needleFrom(creditPass, Math.abs(read.spreadNow - read.spreadThen) / Math.max(read.spreadThen, 0.5)),
     },
     {
       id: 'trend',
@@ -471,6 +510,9 @@ function checksFor(snapshot: DruckSnapshot): CheckPill[] {
         : `S&P 500 ${percentFromFraction(gap)} below its 200-day`,
       pass: trendPass,
       detail: byId.get('trend')?.detail ?? 'The S&P 500 has to be above its 200-day average.',
+      value: read.spyPrice.toFixed(2),
+      context: `200-day average ${read.spyMa200.toFixed(2)}`,
+      needle: needleFrom(trendPass, Math.abs(gap) / 0.04),
     },
   ];
 }
@@ -588,6 +630,8 @@ export function toControlRoom(input: ControlRoomInput): ControlRoomModel {
       invested: 0,
       investedLabel: null,
       sharesLabel: null,
+      bookValue: null,
+      capLabel: null,
       brake: null,
       skipped: null,
       checks: [],
@@ -667,6 +711,9 @@ export function toControlRoom(input: ControlRoomInput): ControlRoomModel {
       themeText: `${name.themeLabel} ${bookPercent(used)} of the ${bookPercent(DRUCK_THEME_MAX)} theme cap`,
       themeHot: used > DRUCK_THEME_MAX + 1e-9,
       earnings: context.earnings.get(name.symbol) ?? earningsCopy(null, sydneyDay(now)),
+      gainLabel: name.vsCost == null ? null : boardPct(name.vsCost),
+      thesis: name.thesis,
+      sellIf: name.sellIf,
     });
     if (!pause && side && shares > 0) {
       const limit = Math.round(name.priceLocal * 100) / 100;
@@ -701,6 +748,8 @@ export function toControlRoom(input: ControlRoomInput): ControlRoomModel {
     invested,
     investedLabel: bookPercent(invested),
     sharesLabel: `${audDollars(investedAud)} in shares`,
+    bookValue: audCents(snapshot.equityAud),
+    capLabel: `Max ${bookPercent(snapshot.cap)} invested`,
     brake: snapshot.brakeOn
       ? 'The book is 15% or more below its peak, so the cap stays at 25% until the read is Green again.'
       : null,
