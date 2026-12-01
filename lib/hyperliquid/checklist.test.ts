@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { checklistView } from './checklist';
-import { change24h, priceIsStale, summarise, sydneyMidnight, unrealised } from './marks';
+import { change24h, equitySeries, priceIsStale, summarise, sydneyMidnight, unrealised } from './marks';
 import snapshot from './replaySnapshot.json';
 import type { DeskSnapshot } from './types';
 import { AUTONOMY_L1, bookName, skipName, strategyName, verdictName } from './words';
@@ -121,6 +121,12 @@ test('old stale-data warnings do not paint a fresh check red', () => {
   assert.match(view.rows.find((row) => row.key === 'holding')?.body ?? '', /Ether/);
   assert.equal(view.rows.find((row) => row.key === 'limits')?.dot, 'amber');
   assert.match(view.rows.find((row) => row.key === 'limits')?.body ?? '', /1\.5% cap/);
+  const risk = view.board.chips.find((chip) => chip.key === 'risk');
+  assert.equal(risk?.dot, 'amber');
+  assert.match(risk?.text ?? '', /Crypto risk 1\.5% of 1\.5% cap · 0\.31x of 2x/);
+  assert.equal(view.board.chips.find((chip) => chip.key === 'engine')?.text, 'Engine running');
+  assert.equal(view.board.chips.find((chip) => chip.key === 'stops')?.text, 'Stops not hit');
+  assert.equal(view.board.chips.find((chip) => chip.key === 'ready')?.text, 'Not ready for real money');
   assert.equal(view.rows.find((row) => row.key === 'stops')?.dot, 'green');
   assert.match(view.rows.find((row) => row.key === 'stops')?.body ?? '', /not a full reading/);
   assert.equal(view.rows.find((row) => row.key === 'ready')?.dot, 'rose');
@@ -167,6 +173,67 @@ test('a fresh mark moves today and a two percent loss lights the stop', () => {
     positions: [trade('BTC', 91000, 93000)],
   }), NOW);
   assert.equal(knownLoss.rows.find((row) => row.key === 'stops')?.dot, 'rose');
+});
+
+test('a fresh mark shows since-start equity when today has no midnight price', () => {
+  const view = checklistView(desk({
+    prices: [
+      { market: 'BTC', at: '2026-11-30T18:47:30Z', mid: 90000 },
+      { market: 'ETH', at: '2026-11-30T18:47:30Z', mid: 3100 },
+      { market: 'SOL', at: '2026-11-30T18:47:30Z', mid: 140 },
+    ],
+  }), NOW);
+  assert.equal(view.board.marked, true);
+  assert.equal(view.board.partial, true);
+  assert.equal(view.board.equity, 'US$2,000.00');
+  assert.equal(view.board.sinceAmount, '+$1,000.00');
+  assert.match(view.headline.title, /up \$1,000\.00 since start on paper/);
+  assert.match(view.headline.body, /partial/i);
+  assert.match(view.rows.find((row) => row.key === 'pnl')?.body ?? '', /partial/i);
+  assert.doesNotMatch(view.headline.body, /stale/i);
+  assert.doesNotMatch(view.rows.find((row) => row.key === 'pnl')?.body ?? '', /stale/i);
+  assert.equal(view.board.points.length, 1);
+});
+
+test('a stale mid stays delayed and is not used as the headline mark', () => {
+  const view = checklistView(desk({
+    prices: [
+      { market: 'BTC', at: '2026-11-30T18:40:00Z', mid: 90000 },
+      { market: 'ETH', at: '2026-11-30T18:40:00Z', mid: 3100 },
+      { market: 'SOL', at: '2026-11-30T18:40:00Z', mid: 140 },
+    ],
+  }), NOW);
+  assert.equal(view.board.marked, false);
+  assert.equal(view.board.partial, false);
+  assert.equal(view.board.equity, 'US$1,000.00');
+  assert.equal(view.board.trades[0].delayed, true);
+  assert.equal(view.board.trades[0].pnl, null);
+  assert.match(view.rows.find((row) => row.key === 'pnl')?.body ?? '', /stale/i);
+  assert.doesNotMatch(view.headline.title, /since start/);
+});
+
+test('the equity line uses real tape points and does not invent a longer curve', () => {
+  const short = equitySeries({
+    start: 1000,
+    fills: [{ t: '2026-11-30T12:00:00Z', equity: 1000 }],
+    positions: [{ market: 'BTC', side: 'short', entry: 100, size: 1, opened: '2026-11-30T12:00:00Z' }],
+    prices: [
+      { market: 'BTC', at: '2026-11-30T18:00:00Z', mid: 100 },
+      { market: 'BTC', at: '2026-11-30T18:30:00Z', mid: 99 },
+    ],
+  });
+  assert.equal(short.points.length, 2);
+  assert.equal(short.points[0].equity, 1000);
+  assert.equal(short.points[1].equity, 1001);
+  assert.equal(short.historySince, Date.parse('2026-11-30T18:00:00Z'));
+  const fillsOnly = equitySeries({
+    start: 1000,
+    fills: [{ t: '2026-11-28T13:00:00Z', equity: 1000 }, { t: '2026-11-29T13:00:00Z', equity: 1004 }],
+    positions: [],
+    prices: [],
+  });
+  assert.deepEqual(fillsOnly.points.map((point) => point.equity), [1000, 1004]);
+  assert.equal(fillsOnly.historySince, null);
 });
 
 test('plain words replace the engine codes', () => {

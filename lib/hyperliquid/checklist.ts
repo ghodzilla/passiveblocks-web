@@ -1,5 +1,5 @@
 import type { DeskSnapshot } from '@/lib/hyperliquid/types';
-import { summarise, sydneyDayCount, sydneyMidnight, sydneyWhen, type MarkSummary } from '@/lib/hyperliquid/marks';
+import { equitySeries, summarise, sydneyDayCount, sydneyMidnight, sydneyWhen, type MarkSummary } from '@/lib/hyperliquid/marks';
 import { strategyName } from '@/lib/hyperliquid/words';
 
 export type Dot = 'green' | 'amber' | 'rose' | 'grey';
@@ -7,6 +7,34 @@ export type Dot = 'green' | 'amber' | 'rose' | 'grey';
 const FRESH_MS = 5 * 60 * 1000;
 const OFFLINE_MS = 15 * 60 * 1000;
 const COIN: Record<string, string> = { BTC: 'Bitcoin', ETH: 'Ether', SOL: 'Solana' };
+
+export type BoardChip = { key: string; dot: Dot; text: string };
+export type BoardTrade = {
+  coin: string;
+  side: string;
+  entry: string;
+  live: string | null;
+  delayed: boolean;
+  pnl: string | null;
+  pnlPct: string | null;
+  up: boolean | null;
+  opened: string | null;
+};
+export type DeskBoard = {
+  equity: string;
+  marked: boolean;
+  sinceAmount: string;
+  sincePct: string;
+  sinceUp: boolean | null;
+  partial: boolean;
+  chips: BoardChip[];
+  points: { t: number; equity: number }[];
+  historyNote: string | null;
+  trades: BoardTrade[];
+  entered: string | null;
+  trialDay: number;
+  trialDays: number;
+};
 
 export type ChecklistView = {
   headline: { dot: Dot; title: string; body: string };
@@ -16,6 +44,7 @@ export type ChecklistView = {
   footer: string;
   todayPct: number;
   todayHelp: string;
+  board: DeskBoard;
 };
 
 export function checklistView(desk: DeskSnapshot, now: Date): ChecklistView {
@@ -71,7 +100,10 @@ export function checklistView(desk: DeskSnapshot, now: Date): ChecklistView {
     todayPct: summary.todayPct,
     todayHelp: summary.todayComplete
       ? "Today's paper result in Sydney time, including fresh marks on open trades. A 2% loss lights this meter. The engine's own stop still clears on the UTC day."
-      : "Sydney-time change in the stored book, plus any open trade with a fresh price. A price older than two minutes is left out. The engine's own stop still clears on the UTC day.",
+      : summary.todayPartial
+        ? "Today's result is partial. A fresh mid is on the tape, but there is no price at Sydney midnight, so today is not a full reading. Since-start marked equity uses the fresh mids. The engine's own stop still clears on the UTC day."
+        : "Sydney-time change in the stored book, plus any open trade with a fresh price. A price older than two minutes is left out. The engine's own stop still clears on the UTC day.",
+    board: boardView(desk, summary, working, markedDrawdown, day, days),
   };
 }
 
@@ -111,6 +143,19 @@ function headline(summary: MarkSummary, working: Dot, checked: string | null, op
       dot: 'amber',
       title: 'The last check is getting old',
       body: checked ? `Last check ${checked}.` : 'The last check has no time on it.',
+    };
+  }
+  if (summary.marksFresh && summary.marked != null && !summary.todayComplete) {
+    const since = summary.sinceStart ?? 0;
+    const title = Math.abs(since) < 0.005
+      ? 'Running, marked even with the start'
+      : since > 0
+        ? `Running, up ${dollars(since)} since start on paper`
+        : `Running, down ${dollars(since)} since start on paper`;
+    return {
+      dot: 'green',
+      title,
+      body: `Marked equity is ${money(summary.marked)}. Today's result is partial: there is no price at or before Sydney midnight, so today is not a full reading.`,
     };
   }
   let title = 'Running, but not making or losing money yet';
@@ -157,6 +202,15 @@ function workingRow(dot: Dot, checked: string | null): ChecklistView['rows'][num
 }
 
 function upDownRow(summary: MarkSummary, openCount: number): ChecklistView['rows'][number] {
+  if (summary.todayPartial && summary.marked != null) {
+    const since = summary.sinceStart ?? 0;
+    return {
+      key: 'pnl',
+      dot: 'grey',
+      title: 'Am I up or down?',
+      body: `Marked equity is ${money(summary.marked)}, ${move(since)} (${signedPct(summary.sinceStartPct ?? 0)}) since the start. Today's result is partial: there is no price at or before Sydney midnight.`,
+    };
+  }
   if (!summary.todayComplete) {
     const tape = summary.tapes.some((row) => row.history !== 'empty')
       ? 'The latest price is stale, so it is shown as stale and is not used as a live mark.'
@@ -371,9 +425,114 @@ function trim(value: number): string {
 }
 
 function px(value: number): string {
-  if (value >= 1000) return `$${value.toLocaleString('en-US', { maximumFractionDigits: 0 })}`;
-  if (value >= 100) return `$${value.toLocaleString('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}`;
+  const whole = Math.abs(value - Math.round(value)) < 0.005;
+  if (value >= 100 && whole) return `$${value.toLocaleString('en-US', { maximumFractionDigits: 0 })}`;
   return `$${value.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+}
+
+function boardView(
+  desk: DeskSnapshot,
+  summary: MarkSummary,
+  working: Dot,
+  drawdown: number,
+  day: number,
+  days: number,
+): DeskBoard {
+  const marked = summary.marksFresh && summary.marked != null;
+  const equity = marked ? summary.marked! : summary.book;
+  const since = marked ? (summary.sinceStart ?? 0) : summary.book - summary.start;
+  const sincePct = marked
+    ? (summary.sinceStartPct ?? 0)
+    : (summary.start ? (summary.book - summary.start) / summary.start : 0);
+  const taken = summary.positions;
+  const series = equitySeries({
+    start: summary.start,
+    fills: desk.equity_curve,
+    positions: taken.map((row) => ({
+      market: row.market,
+      side: row.side,
+      entry: row.entry,
+      size: row.size,
+      opened: row.opened,
+    })),
+    prices: desk.prices ?? [],
+  });
+  const openedDays = taken
+    .map((row) => (row.opened ? sydneyDay(new Date(row.opened)) : null))
+    .filter((value): value is string => Boolean(value));
+  const uniqueDays = Array.from(new Set(openedDays));
+  return {
+    equity: `US$${equity.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`,
+    marked,
+    sinceAmount: signedDollars(since),
+    sincePct: signedPct(sincePct).replace('−', '-'),
+    sinceUp: Math.abs(since) < 0.005 ? null : since > 0,
+    partial: summary.todayPartial,
+    chips: [
+      engineChip(working),
+      stopChip(summary, drawdown, desk.health.limits),
+      riskChip(desk),
+      { key: 'ready', dot: 'rose', text: 'Not ready for real money' },
+    ],
+    points: series.points,
+    historyNote: series.historySince == null ? null : `price history since ${sydneyWhen(new Date(series.historySince))}`,
+    trades: taken.map((row) => {
+      const up = row.unrealised == null ? null : row.unrealised > 0.005 ? true : row.unrealised < -0.005 ? false : null;
+      return {
+        coin: COIN[row.market] ?? row.market,
+        side: row.side,
+        entry: px(row.entry),
+        live: row.mid == null ? null : px(row.mid),
+        delayed: row.stale && row.mid != null,
+        pnl: row.unrealised == null ? null : signedDollars(row.unrealised),
+        pnlPct: row.unrealisedPct == null ? null : signedPct(row.unrealisedPct).replace('−', '-'),
+        up,
+        opened: uniqueDays.length === 1 || !row.opened ? null : sydneyDay(new Date(row.opened)),
+      };
+    }),
+    entered: uniqueDays.length === 1 ? `All entered ${uniqueDays[0]}` : null,
+    trialDay: day,
+    trialDays: days,
+  };
+}
+
+function engineChip(working: Dot): BoardChip {
+  if (working === 'rose') return { key: 'engine', dot: 'rose', text: 'Engine not running' };
+  if (working === 'amber') return { key: 'engine', dot: 'amber', text: 'Last check getting old' };
+  return { key: 'engine', dot: 'green', text: 'Engine running' };
+}
+
+function stopChip(summary: MarkSummary, drawdown: number, limits: DeskSnapshot['health']['limits']): BoardChip {
+  const knownPct = summary.todayComplete ? summary.todayPct : Math.min(summary.todayPct, summary.realizedTodayPct);
+  if (knownPct <= -limits.daily_loss_stop + 1e-9) return { key: 'stops', dot: 'rose', text: 'Daily stop hit' };
+  if (drawdown >= limits.drawdown_kill - 1e-12) return { key: 'stops', dot: 'rose', text: 'Kill switch hit' };
+  return { key: 'stops', dot: 'green', text: 'Stops not hit' };
+}
+
+function riskChip(desk: DeskSnapshot): BoardChip {
+  const risk = desk.health.open_risk;
+  const limits = desk.health.limits;
+  const crypto = risk.cluster_risk.crypto ?? 0;
+  const over = risk.positions > limits.max_positions
+    || risk.gross_leverage > limits.max_leverage + 1e-9
+    || risk.total_risk > limits.total_risk_cap + 1e-9
+    || crypto > limits.cluster_risk_cap + 1e-9;
+  const atCap = risk.positions >= limits.max_positions
+    || risk.gross_leverage >= limits.max_leverage - 1e-9
+    || risk.total_risk >= limits.total_risk_cap - 1e-6
+    || crypto >= limits.cluster_risk_cap - 1e-6;
+  return {
+    key: 'risk',
+    dot: over ? 'rose' : atCap ? 'amber' : 'green',
+    text: `Crypto risk ${share(crypto)} of ${share(limits.cluster_risk_cap)} cap · ${trim(risk.gross_leverage)}x of ${trim(limits.max_leverage)}x`,
+  };
+}
+
+function signedDollars(value: number): string {
+  const text = dollars(value);
+  if (value < -0.005) return `-${text}`;
+  if (value > 0.005) return `+${text}`;
+  return text;
 }
 
 function sydneyDay(when: Date): string {
