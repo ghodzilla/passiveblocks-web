@@ -7,7 +7,7 @@ export const dynamic = 'force-dynamic';
 export default function RegimePreviewPage({
   searchParams,
 }: {
-  searchParams?: { day?: string };
+  searchParams?: { day?: string; bare?: string };
 }) {
   if (process.env.NODE_ENV === 'production' || process.env.REGIME_FIXTURE_PREVIEW !== '1') notFound();
   const empty = searchParams?.day === 'empty';
