@@ -1,18 +1,22 @@
 """Liquidation price calculation and stop-inside-liquidation check.
 
-Uses EXACT Hyperliquid formula from https://hyperliquid.gitbook.io/hyperliquid-docs/trading/liquidations
+Uses EXACT Hyperliquid formula (see docs: trading/liquidations section).
 Not the simplified shortcut. Both isolated and cross margin supported.
+
+LIVE MARGIN MODE: CROSS (Hyperliquid default)
+Evidence: engine/tests/test_no_order_path.py:44 — the isolated margin API call is BANNED.
+The engine never sets isolated margin, so accounts use Hyperliquid's default: cross margin.
 
 Formula: liq_price = price - side * margin_available / position_size / (1 - l * side)
 where:
   side = +1 for long, -1 for short
   l = 1 / MAINTENANCE_LEVERAGE = 1 / (2 * maxLeverage)
   
-  For isolated margin:
-    margin_available = isolated_margin - maintenance_margin_required
+  For cross margin (LIVE MODE):
+    margin_available = account_value - sum(maintenance_margin_required for all positions)
     
-  For cross margin:
-    margin_available = account_value - maintenance_margin_required
+  For isolated margin (optional, not live):
+    margin_available = isolated_margin - maintenance_margin_required
     
   Liquidation uses MARK price (not last trade price).
 """
@@ -48,27 +52,28 @@ class FiredRule:
     as_of: str  # ISO timestamp
 
 
-def calculate_liquidation_price_exact(
+def calculate_liquidation_price_cross(
     *,
     side: str,
     entry_price: float,
     position_size: float,  # in coin units
-    isolated_margin: float,  # USD margin for this position
+    account_value: float,  # total account equity (unrealized P&L included)
+    total_maintenance_margin: float,  # sum across all positions
     max_leverage: int,  # from Hyperliquid meta API
     as_of: datetime,
 ) -> float:
     """
-    EXACT Hyperliquid isolated margin liquidation formula.
+    EXACT Hyperliquid cross margin liquidation formula (LIVE MODE).
     
     Formula: liq_price = price - side * margin_available / position_size / (1 - l * side)
     
     where:
       side = +1 long, -1 short
       l = 1 / MAINTENANCE_LEVERAGE = 1 / (2 * maxLeverage)
-      maintenance_margin_required = position_notional * l
-      margin_available = isolated_margin - maintenance_margin_required
+      margin_available = account_value - total_maintenance_margin (across all positions)
       
-    Source: https://hyperliquid.gitbook.io/hyperliquid-docs/trading/liquidations
+    Source: Hyperliquid docs, trading/liquidations section
+    Evidence: engine/tests/test_no_order_path.py:44 — isolated margin API is BANNED (never called)
     """
     if side not in ("long", "short"):
         raise ValueError(f"side must be 'long' or 'short', got {side}")
@@ -79,7 +84,55 @@ def calculate_liquidation_price_exact(
     
     side_num = 1.0 if side == "long" else -1.0
     
-    # Maintenance leverage = 2 * maxLeverage (maintenance margin = half initial margin at max leverage)
+    # Maintenance leverage = 2 * maxLeverage
+    maintenance_leverage = 2.0 * max_leverage
+    l = 1.0 / maintenance_leverage
+    
+    # Margin available = account_value - total_maintenance_margin
+    margin_available = account_value - total_maintenance_margin
+    
+    # Liquidation price = price - side * margin_available / position_size / (1 - l * side)
+    denominator = 1.0 - l * side_num
+    if abs(denominator) < 1e-10:
+        raise ValueError(f"Denominator too small: {denominator}")
+    
+    liq_price = entry_price - side_num * margin_available / position_size / denominator
+    
+    return liq_price
+
+
+def calculate_liquidation_price_isolated(
+    *,
+    side: str,
+    entry_price: float,
+    position_size: float,  # in coin units
+    isolated_margin: float,  # USD margin for this position
+    max_leverage: int,  # from Hyperliquid meta API
+    as_of: datetime,
+) -> float:
+    """
+    EXACT Hyperliquid isolated margin liquidation formula (optional, not live).
+    
+    Formula: liq_price = price - side * margin_available / position_size / (1 - l * side)
+    
+    where:
+      side = +1 long, -1 short
+      l = 1 / MAINTENANCE_LEVERAGE = 1 / (2 * maxLeverage)
+      maintenance_margin_required = position_notional * l
+      margin_available = isolated_margin - maintenance_margin_required
+      
+    Source: Hyperliquid docs, trading/liquidations section
+    """
+    if side not in ("long", "short"):
+        raise ValueError(f"side must be 'long' or 'short', got {side}")
+    if position_size <= 0:
+        raise ValueError(f"position_size must be > 0, got {position_size}")
+    if max_leverage <= 0:
+        raise ValueError(f"max_leverage must be > 0, got {max_leverage}")
+    
+    side_num = 1.0 if side == "long" else -1.0
+    
+    # Maintenance leverage = 2 * maxLeverage
     maintenance_leverage = 2.0 * max_leverage
     l = 1.0 / maintenance_leverage
     

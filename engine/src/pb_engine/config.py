@@ -1,41 +1,73 @@
 """Hard risk limits for the Hyperliquid perps engine.
 
-Every value in this module now reads from the rules registry (pb_engine.rules).
-This maintains backward compatibility while enabling traceability.
+Every value in this module is a literal. Nothing reads the process
+environment or a settings file. There is no function anywhere in this
+package that is allowed to assign to these names.
 
 Stage 1 is simulation only. ``HL_NETWORK`` is a label, not a switch
 that turns on signing.
+
+NOTE: All values now mirror the rules registry (pb_engine.rules).
+A runtime check at module load verifies they match.
 """
 
 from __future__ import annotations
 
-from pb_engine.rules import get_value
-
 # Spec §5.1. Account-wide cap. Exactly 2. Not configurable.
-MAX_LEVERAGE: int = int(get_value("LEVERAGE_CAP"))
+MAX_LEVERAGE: int = 2
 
 # Spec §5.2. Fraction of equity at risk if the stop is hit. Never above this.
-RISK_PER_TRADE: float = get_value("RISK_PER_TRADE")
+RISK_PER_TRADE: float = 0.005
 
 # Spec §5.2. Per-position notional ceiling, as a multiple of equity.
-MAX_POSITION_NOTIONAL_MULTIPLE: float = get_value("PER_POSITION_CAP")
+MAX_POSITION_NOTIONAL_MULTIPLE: float = 1.0
 
 # Spec §2.4 floor is $10. $11 keeps rounding from slipping under it.
-MIN_ORDER_USD: int = int(get_value("MIN_ORDER_USD"))
+MIN_ORDER_USD: int = 11
 
 # Spec §5.3.
-MAX_POSITIONS: int = int(get_value("MAX_POSITIONS"))
-MAX_POSITIONS_PER_MARKET: int = int(get_value("MAX_POSITIONS_PER_MARKET"))
-CLUSTER_RISK_CAP: float = get_value("CLUSTER_RISK_CAP")
-TOTAL_RISK_CAP: float = get_value("TOTAL_RISK_CAP")
-ENERGY_MAX_POSITIONS: int = int(get_value("ENERGY_MAX_POSITIONS"))
-MAX_NET_DIRECTIONAL: float = get_value("MAX_NET_DIRECTIONAL")
+MAX_POSITIONS: int = 3
+MAX_POSITIONS_PER_MARKET: int = 1
+CLUSTER_RISK_CAP: float = 0.015
+TOTAL_RISK_CAP: float = 0.02
+ENERGY_MAX_POSITIONS: int = 1
+MAX_NET_DIRECTIONAL: float = 1.5
 
 # Spec §5.4. Loss from the first equity of the UTC day. Clears next UTC day.
-DAILY_LOSS_STOP: float = get_value("DAILY_LOSS_STOP")
+DAILY_LOSS_STOP: float = 0.02
 
 # Spec §5.5. Loss from the peak. Stays on until a person restarts it.
-DRAWDOWN_KILL: float = get_value("DRAWDOWN_KILL")
+DRAWDOWN_KILL: float = 0.10
+
+# Runtime verification: config literals must match rules registry
+def _verify_registry_match() -> None:
+    """Verify config literals match the rules registry."""
+    from pb_engine.rules import get_value
+    
+    checks = [
+        ("MAX_LEVERAGE", "LEVERAGE_CAP", MAX_LEVERAGE),
+        ("RISK_PER_TRADE", "RISK_PER_TRADE", RISK_PER_TRADE),
+        ("MAX_POSITION_NOTIONAL_MULTIPLE", "PER_POSITION_CAP", MAX_POSITION_NOTIONAL_MULTIPLE),
+        ("MIN_ORDER_USD", "MIN_ORDER_USD", MIN_ORDER_USD),
+        ("MAX_POSITIONS", "MAX_POSITIONS", MAX_POSITIONS),
+        ("MAX_POSITIONS_PER_MARKET", "MAX_POSITIONS_PER_MARKET", MAX_POSITIONS_PER_MARKET),
+        ("CLUSTER_RISK_CAP", "CLUSTER_RISK_CAP", CLUSTER_RISK_CAP),
+        ("TOTAL_RISK_CAP", "TOTAL_RISK_CAP", TOTAL_RISK_CAP),
+        ("ENERGY_MAX_POSITIONS", "ENERGY_MAX_POSITIONS", ENERGY_MAX_POSITIONS),
+        ("MAX_NET_DIRECTIONAL", "MAX_NET_DIRECTIONAL", MAX_NET_DIRECTIONAL),
+        ("DAILY_LOSS_STOP", "DAILY_LOSS_STOP", DAILY_LOSS_STOP),
+        ("DRAWDOWN_KILL", "DRAWDOWN_KILL", DRAWDOWN_KILL),
+    ]
+    
+    for config_name, rule_id, config_val in checks:
+        rule_val = get_value(rule_id)
+        if config_val != rule_val:
+            raise ValueError(
+                f"Config {config_name}={config_val} does not match "
+                f"rule {rule_id}={rule_val} from registry"
+            )
+
+_verify_registry_match()
 
 # Spec §9.4. Stage 1 simulation cap. This package does not trade.
 AUTONOMY_CAP: int = 3

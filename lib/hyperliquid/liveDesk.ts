@@ -1,8 +1,24 @@
 import { sydneyDayCount, sydneyMidnight } from '@/lib/hyperliquid/marks';
 import type { DeskSnapshot } from '@/lib/hyperliquid/types';
 import { openRegimeSql, storeProblem, type RegimeSql } from '@/lib/regime/db';
+import RULES from './rules.json';
 
 const START = 1000;
+
+/**
+ * Get limits from Python rules registry (exported as JSON).
+ * Ensures UI never has hardcoded trading limits.
+ */
+function getLimitsFromRegistry() {
+  return {
+    max_leverage: RULES.LEVERAGE_CAP.value,
+    daily_loss_stop: RULES.DAILY_LOSS_STOP.value,
+    drawdown_kill: RULES.DRAWDOWN_KILL.value,
+    max_positions: RULES.MAX_POSITIONS.value,
+    cluster_risk_cap: RULES.CLUSTER_RISK_CAP.value,
+    total_risk_cap: RULES.TOTAL_RISK_CAP.value,
+  };
+}
 
 export type LiveRows = {
   equityCount: number;
@@ -140,14 +156,7 @@ export function deskFromParts(rows: Partial<LiveRows> & { equityCount: number })
         total_risk: data.totalRisk,
         daily_pnl_pct: data.dailyPnl,
       },
-      limits: {
-        max_leverage: 2,
-        daily_loss_stop: 0.02,
-        drawdown_kill: 0.1,
-        max_positions: 3,
-        cluster_risk_cap: 0.015,
-        total_risk_cap: 0.02,
-      },
+      limits: getLimitsFromRegistry(),
     },
     equity_curve: data.equityCurve.length ? data.equityCurve : [{ t: data.latestEquityAt, equity: data.latestEquity }],
     baseline_curve: [

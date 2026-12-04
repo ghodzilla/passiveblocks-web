@@ -9,7 +9,8 @@ from datetime import UTC, datetime
 import pytest
 
 from pb_engine.liquidation import (
-    calculate_liquidation_price_exact,
+    calculate_liquidation_price_cross,
+    calculate_liquidation_price_isolated,
     calculate_liquidation_price_simplified,
     check_stop_inside_liquidation,
     confidence_weight,
@@ -19,9 +20,12 @@ from pb_engine.rules import get_value
 T0 = datetime(2026, 12, 5, 12, tzinfo=UTC)
 
 
-def test_exact_vs_simplified_liquidation_btc_2x():
+def test_exact_vs_simplified_liquidation_btc_2x_isolated():
     """
     BTC 2× isolated long at $100,000 with maxLev=50.
+    
+    NOTE: Isolated margin is NOT live mode (engine never calls updateIsolatedMargin).
+    This test proves exact vs simplified difference. Live mode is cross margin.
     
     Exact formula:
       position: 1 BTC @ $100k
@@ -39,9 +43,10 @@ def test_exact_vs_simplified_liquidation_btc_2x():
       liq_price = $100,000 × (1 - 1/2 + 0.01) = $100,000 × 0.51 = $51,000
     
     Difference: $51,000 - $50,505.05 = $494.95 (about 1%)
+    For longs, simplified gives HIGHER liq price → MORE conservative (liquidates later).
     """
-    # Exact
-    exact = calculate_liquidation_price_exact(
+    # Exact isolated
+    exact = calculate_liquidation_price_isolated(
         side="long",
         entry_price=100000,
         position_size=1.0,
@@ -60,13 +65,13 @@ def test_exact_vs_simplified_liquidation_btc_2x():
     )
     assert simplified == pytest.approx(51000, rel=1e-6)
     
-    # They differ
+    # For longs: simplified > exact (more conservative)
+    assert simplified > exact
     diff = simplified - exact
-    assert abs(diff) > 400  # At least $400 difference
     assert diff == pytest.approx(494.95, rel=1e-3)
 
 
-def test_exact_liquidation_btc_2x_short():
+def test_exact_liquidation_btc_2x_short_isolated():
     """
     BTC 2× isolated short at $100,000 with maxLev=50.
     
@@ -83,8 +88,9 @@ def test_exact_liquidation_btc_2x_short():
       liq_price = $100,000 × (1 + 1/2 - 0.01) = $149,000
     
     Difference: $149,000 - $148,514.85 = $485.15
+    For shorts, simplified gives HIGHER liq price → LESS conservative (liquidates earlier).
     """
-    exact = calculate_liquidation_price_exact(
+    exact = calculate_liquidation_price_isolated(
         side="short",
         entry_price=100000,
         position_size=1.0,
@@ -102,8 +108,9 @@ def test_exact_liquidation_btc_2x_short():
     )
     assert simplified == pytest.approx(149000, rel=1e-6)
     
+    # For shorts: simplified > exact (less conservative)
+    assert simplified > exact
     diff = simplified - exact
-    assert abs(diff) > 400
     assert diff == pytest.approx(485.15, rel=1e-3)
 
 
@@ -204,7 +211,7 @@ def test_confidence_weight_linear():
 def test_liquidation_low_leverage_asset():
     """Asset with maxLev=20 (MMR=2.5%) at 2× leverage."""
     # Long
-    exact = calculate_liquidation_price_exact(
+    exact = calculate_liquidation_price_isolated(
         side="long",
         entry_price=200,
         position_size=10.0,
