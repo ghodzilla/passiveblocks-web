@@ -231,15 +231,15 @@ def check_stop_inside_liquidation_both_modes(
     
     # Use stricter (closer to entry)
     if side == "long":
-        # For longs: higher liq is safer (further from price drop)
-        # So LOWER liq is stricter
-        stricter_liq = min(liq_cross, liq_isolated)
-        mode_used = "cross" if liq_cross < liq_isolated else "isolated"
-    else:
-        # For shorts: lower liq is safer (further from price rise)
-        # So HIGHER liq is stricter
+        # For longs: liquidation below entry
+        # HIGHER liq = closer to entry = stricter
         stricter_liq = max(liq_cross, liq_isolated)
         mode_used = "cross" if liq_cross > liq_isolated else "isolated"
+    else:
+        # For shorts: liquidation above entry
+        # LOWER liq = closer to entry = stricter
+        stricter_liq = min(liq_cross, liq_isolated)
+        mode_used = "cross" if liq_cross < liq_isolated else "isolated"
     
     # Now check stop against stricter liquidation
     return check_stop_inside_liquidation(
