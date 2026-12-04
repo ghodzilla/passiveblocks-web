@@ -1,8 +1,7 @@
 """Hard risk limits for the Hyperliquid perps engine.
 
-Every value in this module is a literal. Nothing reads the process
-environment or a settings file. There is no function anywhere in this
-package that is allowed to assign to these names.
+Every value in this module now reads from the rules registry (pb_engine.rules).
+This maintains backward compatibility while enabling traceability.
 
 Stage 1 is simulation only. ``HL_NETWORK`` is a label, not a switch
 that turns on signing.
@@ -10,31 +9,33 @@ that turns on signing.
 
 from __future__ import annotations
 
+from pb_engine.rules import get_value
+
 # Spec §5.1. Account-wide cap. Exactly 2. Not configurable.
-MAX_LEVERAGE: int = 2
+MAX_LEVERAGE: int = int(get_value("LEVERAGE_CAP"))
 
 # Spec §5.2. Fraction of equity at risk if the stop is hit. Never above this.
-RISK_PER_TRADE: float = 0.005
+RISK_PER_TRADE: float = get_value("RISK_PER_TRADE")
 
 # Spec §5.2. Per-position notional ceiling, as a multiple of equity.
-MAX_POSITION_NOTIONAL_MULTIPLE: float = 1.0
+MAX_POSITION_NOTIONAL_MULTIPLE: float = get_value("PER_POSITION_CAP")
 
 # Spec §2.4 floor is $10. $11 keeps rounding from slipping under it.
-MIN_ORDER_USD: int = 11
+MIN_ORDER_USD: int = int(get_value("MIN_ORDER_USD"))
 
 # Spec §5.3.
-MAX_POSITIONS: int = 3
-MAX_POSITIONS_PER_MARKET: int = 1
-CLUSTER_RISK_CAP: float = 0.015
-TOTAL_RISK_CAP: float = 0.02
-ENERGY_MAX_POSITIONS: int = 1
-MAX_NET_DIRECTIONAL: float = 1.5
+MAX_POSITIONS: int = int(get_value("MAX_POSITIONS"))
+MAX_POSITIONS_PER_MARKET: int = int(get_value("MAX_POSITIONS_PER_MARKET"))
+CLUSTER_RISK_CAP: float = get_value("CLUSTER_RISK_CAP")
+TOTAL_RISK_CAP: float = get_value("TOTAL_RISK_CAP")
+ENERGY_MAX_POSITIONS: int = int(get_value("ENERGY_MAX_POSITIONS"))
+MAX_NET_DIRECTIONAL: float = get_value("MAX_NET_DIRECTIONAL")
 
 # Spec §5.4. Loss from the first equity of the UTC day. Clears next UTC day.
-DAILY_LOSS_STOP: float = 0.02
+DAILY_LOSS_STOP: float = get_value("DAILY_LOSS_STOP")
 
 # Spec §5.5. Loss from the peak. Stays on until a person restarts it.
-DRAWDOWN_KILL: float = 0.10
+DRAWDOWN_KILL: float = get_value("DRAWDOWN_KILL")
 
 # Spec §9.4. Stage 1 simulation cap. This package does not trade.
 AUTONOMY_CAP: int = 3

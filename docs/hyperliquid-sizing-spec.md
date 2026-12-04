@@ -309,7 +309,7 @@ class Signal:
 
 @dataclass(frozen=True)
 class RegimeState:
-    state: str  # "Green" | "Yellow" | "Red" | "unknown"
+    state: str  # "Green" | "Amber" | "Red" | "unknown"
     confidence: float  # 0..1
     as_of: datetime
 
@@ -489,7 +489,7 @@ def stale_input_guard(
 
 def regime_conflict_policy(
     *,
-    regime_state: str,  # "Green" | "Yellow" | "Red" | "unknown"
+    regime_state: str,  # "Green" | "Amber" | "Red" | "unknown"
     regime_confidence: float,
     signal_direction: str,  # "long" | "short"
     signal_confidence: float,
@@ -504,8 +504,8 @@ def regime_conflict_policy(
       |--------------|-----------|-------------|----------------|-----------|----------------------------------|
       | Green        | long      | any         | open           | 1.0       | regime_aligned                   |
       | Green        | short     | any         | open           | 1.0       | regime_allows_shorts             |
-      | Yellow       | long      | any         | open           | 1.0       | regime_neutral                   |
-      | Yellow       | short     | any         | open           | 1.0       | regime_neutral                   |
+      | Amber        | long      | any         | open           | 1.0       | regime_neutral                   |
+      | Amber        | short     | any         | open           | 1.0       | regime_neutral                   |
       | Red          | long      | >= 0.7      | skip           | 0.0       | regime_red_high_conf             |
       | Red          | long      | < 0.7       | open           | 0.5       | regime_red_low_conf_half_size    |
       | Red          | short     | any         | open           | 1.0       | regime_red_allows_shorts         |
@@ -520,7 +520,7 @@ def regime_conflict_policy(
             return ("skip", 0.0, "regime_red_high_conf")
         else:
             return ("open", 0.5, "regime_red_low_conf_half_size")
-    if regime_state in ("Green", "Yellow", "Red"):  # Red shorts allowed
+    if regime_state in ("Green", "Amber", "Red"):  # Red shorts allowed
         return ("open", 1.0, "regime_aligned" if regime_state == "Green" else "regime_neutral")
     return ("skip", 0.0, "regime_state_unrecognized")
 ```
@@ -676,7 +676,7 @@ Any input older than its max age → no new positions, reasons list says why.
   ```
   Where `REGIME_GRACE_PERIOD` = 1 day (86400 seconds), giving regime engine time to publish after FRED release.
   
-  **Align state names with regime engine:** Check `lib/regime/engine/` output schema (concurrent rebuild). If regime outputs `{state: "Green"|"Yellow"|"Red"|"unknown", confidence, asOf, nextExpectedUpdate}`, use those exact names. If schema not yet defined, document the interface contract here.
+  **Align state names with regime engine:** Regime engine (PR #41, `lib/regime/engine/types.ts`) outputs `RegimeStatus: 'green'|'amber'|'red'|'unknown'` (lowercase). This spec uses capitalized: Green / Amber / Red / unknown.
 
 - `MAX_MARKET_AGE`: 5 seconds (book must be very fresh, existing `BOOK_STALE_SECONDS`)
 
@@ -880,16 +880,16 @@ def confidence_weight(signal_confidence: float, gate_accept_threshold: float) ->
 
 ## 8. Regime Conflict Policy (PROPOSAL)
 
-**Current state:** No regime input to sizing. Regime engine outputs `{state: "Green"|"Yellow"|"Red"|"unknown", confidence: 0..1, asOf}` but sizing ignores it.
+**Current state:** No regime input to sizing. Regime engine (PR #41) outputs `{status: RegimeStatus, confidence: 0..1, asOf}` but sizing ignores it.
 
-**Proposed conflict table:**
+**Approved conflict table (Owner, 2026-12-05):**
 
 | Regime State | Signal Direction | Regime Confidence | Decision | Size Multiplier | Reason |
 |--------------|------------------|-------------------|----------|-----------------|--------|
 | **Green**    | long             | any               | open     | 1.0             | regime_aligned |
 | **Green**    | short            | any               | open     | 1.0             | regime_allows_shorts |
-| **Yellow**   | long             | any               | open     | 1.0             | regime_neutral |
-| **Yellow**   | short            | any               | open     | 1.0             | regime_neutral |
+| **Amber**    | long             | any               | open     | 1.0             | regime_neutral |
+| **Amber**    | short            | any               | open     | 1.0             | regime_neutral |
 | **Red**      | long             | ≥ 0.7             | skip     | 0.0             | regime_red_high_conf |
 | **Red**      | long             | < 0.7             | open     | 0.5             | regime_red_low_conf_half_size |
 | **Red**      | short            | any               | open     | 1.0             | regime_red_allows_shorts |
@@ -897,7 +897,7 @@ def confidence_weight(signal_confidence: float, gate_accept_threshold: float) ->
 
 **Rationale:**
 - **Green** (risk-on): allow all trades full size
-- **Yellow** (neutral): allow all trades full size
+- **Amber** (neutral): allow all trades full size
 - **Red** (risk-off):
   - **Shorts allowed** (betting on down move aligns with regime)
   - **Longs**:
@@ -990,19 +990,59 @@ def confidence_weight(signal_confidence: float, gate_accept_threshold: float) ->
 
 ---
 
-## 10. Open Questions for Owner
+## 10. Owner Decisions (APPROVED)
 
-1. **Regime conflict policy** (§8): Approve the proposed table (Red + long → skip if conf≥0.7, else half; unknown → skip), or specify different thresholds/multipliers?
+**Source:** Pritesh, 2026-12-05 08:40 AEDT  
+**Status:** All five decisions approved, proceed with implementation  
+**Effective from:** 2026-12-05
 
-2. **Confidence mapping** (§7): Approve direct linear mapping `weight = signal_confidence` (e.g. 70% conf → 70% size), or use different formula?
+### Approved Rules
 
-3. **Stop-liquidation buffer** (§5.3): Approve 0.5% buffer inside liquidation price, or specify different value?
+1. **Regime Conflict Policy** (§8)
+   - **Decision:** Skip longs when regime is Red AND red confidence ≥ 70%; otherwise (Red, conf < 70%) half size. Unknown regime → skip. Shorts in Red allowed.
+   - **Rule IDs:** `REGIME_RED_CONF_THRESHOLD` = 0.7, `REGIME_RED_LOW_CONF_MULT` = 0.5
+   - **Source:** Owner decision, Pritesh, 2026-12-05
+   - **Effective from:** 2026-12-05
 
-4. **Regime staleness** (§5.5): Approve the proposed `nextExpectedUpdate + 1 day grace` approach (aligns with regime's macro update cadence), or define different staleness rule?
+2. **Confidence Mapping** (§7)
+   - **Decision:** `weight = signal_confidence` (linear). Below gate's accept threshold → skip before sizing.
+   - **Rule ID:** `CONFIDENCE_TO_WEIGHT_MAPPING`
+   - **Formula:** "weight = signal_confidence"
+   - **Source:** Owner decision, Pritesh, 2026-12-05
+   - **Effective from:** 2026-12-05
 
-5. **Implementation priority**: Liquidation price check vs regime conflict integration — which should land first?
+3. **Stop-Liquidation Buffer** (§5.3)
+   - **Decision:** 0.5% buffer inside liquidation price
+   - **Rule ID:** `STOP_LIQ_BUFFER` = 0.005
+   - **Source:** Owner decision, Pritesh, 2026-12-05
+   - **Effective from:** 2026-12-05
 
-6. **Historical test cases** (§6.2): Approve the corrected multi-trade scenarios with gap-through-stop cases, or request different stress tests?
+4. **Regime Staleness** (§5.5)
+   - **Decision:** Stale 1 day past its next scheduled check
+   - **Rule ID:** `REGIME_GRACE_PERIOD` = 86400 seconds (1 day)
+   - **Source:** Owner decision, Pritesh, 2026-12-05
+   - **Effective from:** 2026-12-05
+
+5. **Implementation Priority**
+   - **Decision:** Build liquidation price check FIRST, then regime conflict integration
+   - **Source:** Owner decision, Pritesh, 2026-12-05
+
+### Regime State Names (Aligned with PR #41)
+
+Regime engine outputs (from `lib/regime/engine/types.ts`):
+```typescript
+RegimeStatus: 'green' | 'amber' | 'red' | 'unknown'  // lowercase in API
+```
+
+**This spec uses capitalized names:** Green / Amber / Red / unknown
+
+Regime engine provides:
+- `status`: RegimeStatus
+- `confidence`: number (0..1, overall regime confidence)
+- `asOf`: string (date of latest observation)
+- `signals`: Array of per-signal results, each with own confidence
+
+**All references to "Yellow" regime replaced with "Amber" throughout this spec.**
 
 ---
 
