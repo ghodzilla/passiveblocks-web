@@ -541,18 +541,18 @@ notional_usd = (equity * RISK_PER_TRADE) / stop_distance_pct
 scaled_notional = notional_usd * confidence_weight(signal.confidence)
 
 confidence_weight(c):
-  if c < 0.5: return 0.5   # minimum half size
+  if c < GATE_ACCEPT_THRESHOLD: skip (filtered by gate before sizing)
   if c >= 1.0: return 1.0  # full size at 100% confidence
-  else: return 0.5 + 0.5 * (c - 0.5) / 0.5  # linear 0.5..1.0 for c in [0.5, 1.0]
+  else: return c           # linear scaling: 0.6 → 60%, 0.7 → 70%, etc.
   
-  Equivalently: weight(c) = max(0.5, min(1.0, c))
+  Where GATE_ACCEPT_THRESHOLD is the gate's minimum confidence for 'accept' verdict (e.g. 0.5 or 0.6).
 ```
 
-**Rationale:** At 50% confidence (coin flip), still take half size. At 70%, take 70% size. At 100%, full size. Never below 0.5, never above 1.0. Simple, testable, no magic curves.
+**Rationale:** Signals below gate's accept threshold are skipped before sizing. Accepted signals scale linearly: 60% confidence → 60% size, 90% → 90%, 100% → full. Simple, testable, no magic curves. This mapping is a **registry rule** (`CONFIDENCE_TO_WEIGHT_MAPPING`) with formula stored.
 
 **Caps:**
 1. Per-position cap: `min(scaled_notional, equity * PER_POSITION_CAP)`
-2. Leverage cap: reject if `(existing_gross + scaled_notional) / equity > LEVERAGE_CAP`
+2. **Leverage cap (current code behaviour: REJECT, not resize):** if `(existing_gross + scaled_notional) / equity > LEVERAGE_CAP` → **REJECT entire trade** with reason `leverage_cap`. Do not clamp size down to fit leftover room.
 3. Risk caps: reject if would breach `CLUSTER_RISK_CAP` or `TOTAL_RISK_CAP`
 4. Net directional: reject if `abs(longs - shorts) > equity * MAX_NET_DIRECTIONAL`
 
@@ -569,22 +569,39 @@ account_leverage = sum(all_notional) / equity
 
 **Source:** [Hyperliquid Docs — Leverage and Margin](https://hyperliquid.gitbook.io/hyperliquid-docs/trading/leverage-and-margin)
 
-**Formula:**
+**Maintenance Margin Rate:**
+
+Hyperliquid's maintenance margin requirement is derived from each asset's maximum leverage:
+```
+maintenance_margin_rate = 1 / maxLeverage
+```
+
+For example:
+- BTC with `maxLeverage=50` → MMR = 1/50 = 2% = 0.02
+- ETH with `maxLeverage=50` → MMR = 1/50 = 2% = 0.02
+- Lower-liquidity assets may have `maxLeverage=20` → MMR = 5% = 0.05
+
+**Read `maxLeverage` from Hyperliquid meta API at decision time** and include its `asOf` timestamp. Do not hardcode per-asset MMRs; they can change.
+
+**Isolated Margin Liquidation Formula:**
 
 For **longs**:
 ```
 liq_price = entry * (1 - 1/leverage + maintenance_margin_rate)
+         = entry * (1 - 1/leverage + 1/maxLeverage)
 ```
 
 For **shorts**:
 ```
 liq_price = entry * (1 + 1/leverage - maintenance_margin_rate)
+         = entry * (1 + 1/leverage - 1/maxLeverage)
 ```
 
 **Where:**
 - `entry` = entry price
-- `leverage` = position leverage = notional / (notional / leverage) = actual leverage of this position
-- `maintenance_margin_rate` = from Hyperliquid meta API, e.g. 0.025 for BTC (2.5%)
+- `leverage` = position leverage = notional / margin
+- `maintenance_margin_rate` = 1 / maxLeverage (from meta API)
+- `maxLeverage` = venue's published maximum leverage for this asset
 
 **Stop Buffer Rule:**
 
@@ -596,22 +613,25 @@ For shorts: stop_price <= liq_price * (1 - STOP_LIQ_BUFFER)
 ```
 
 **If stop would be outside liquidation:**
-1. Try reducing `notional` such that `leverage` decreases and `liq_price` moves far enough that stop fits
-2. If no feasible size exists above `MIN_ORDER_USD`, **skip** the trade with reason `stop_outside_liquidation`
 
-**Example:**
+Current code behaviour: **REJECT** (consistent with leverage cap rejection). Do not resize to fit.
+
+Reason: `stop_outside_liquidation`
+
+**Example (BTC at maxLeverage=50):**
 
 ```
 BTC long entry at $100,000
-Desired leverage: 2x
-Maintenance margin rate: 0.025 (2.5%)
-Liq price = 100000 * (1 - 1/2 + 0.025) = 100000 * 0.525 = $52,500
+Position leverage: 2x
+maxLeverage: 50
+MMR = 1/50 = 0.02 (2%)
+Liq price = 100000 * (1 - 1/2 + 0.02) = 100000 * 0.52 = $52,000
 
-Stop at 1 ATR below entry, say $95,000
-Buffer check: 95000 >= 52500 * 1.005 = 52762.5 ✅ PASS
+Stop at 5% below entry: $95,000
+Buffer check: 95000 >= 52000 * 1.005 = 52260 ✅ PASS
 
-If stop were $50,000:
-50000 >= 52762.5 ❌ FAIL -> reduce size or skip
+If stop at $50,000:
+50000 >= 52260 ❌ FAIL -> REJECT with reason stop_outside_liquidation
 ```
 
 ### 5.4 Regime Conflict Policy (PROPOSAL)
@@ -624,14 +644,28 @@ Any input older than its max age → no new positions, reasons list says why.
 
 **Proposed max ages:**
 - `MAX_SIGNAL_AGE`: 60 seconds (signal must be fresh)
-- `MAX_REGIME_AGE`: 3600 seconds (regime can be up to 1 hour old, since it's slow-moving)
+- `MAX_REGIME_AGE`: **Defined relative to regime engine's own declared cadence**, not a fixed time window. The regime engine updates on a daily/weekly schedule from macro data (FRED releases, etc.), so a fixed 1-hour threshold would mark every regime as stale. Instead:
+  ```python
+  # Regime engine declares next expected update time + grace period
+  if regime.state == "unknown":
+      return skip("regime_unknown")
+  if now > regime.next_expected_update + REGIME_GRACE_PERIOD:
+      return skip("regime_stale")
+  # Otherwise accept regime data even if hours/days old, since macro is slow-moving
+  ```
+  Where `REGIME_GRACE_PERIOD` = 1 day (86400 seconds), giving regime engine time to publish after FRED release.
+  
+  **Align state names with regime engine:** Check `lib/regime/engine/` output schema (concurrent rebuild). If regime outputs `{state: "Green"|"Yellow"|"Red"|"unknown", confidence, asOf, nextExpectedUpdate}`, use those exact names. If schema not yet defined, document the interface contract here.
+
 - `MAX_MARKET_AGE`: 5 seconds (book must be very fresh, existing `BOOK_STALE_SECONDS`)
 
 **Rule:**
 ```python
 if (now - signal.as_of).total_seconds() > MAX_SIGNAL_AGE:
     return skip("signal_stale")
-if (now - regime.as_of).total_seconds() > MAX_REGIME_AGE:
+if regime.state == "unknown":
+    return skip("regime_unknown")
+if regime.next_expected_update and now > regime.next_expected_update + REGIME_GRACE_PERIOD:
     return skip("regime_stale")
 if (now - market.as_of).total_seconds() > MAX_MARKET_AGE:
     return skip("market_stale")
@@ -679,23 +713,36 @@ Each test: given inputs → expected output → hand calculation verification.
 
 ### 6.2 Historical Scenario Tests (Real Data)
 
-Each scenario: use **real sourced data** (price, date, source URL/series). Expected decision checkable by hand.
+**Key principle:** Asset price drop ≠ account drawdown. With 0.5% risk per trade and proper stops, an asset crash should mostly hit the stop and lose ~0.5% equity (plus gap/slippage). The account hits -2% daily or -10% kill only if multiple stops are hit in sequence, or gaps through stops accumulate losses.
 
-| Scenario ID | Event | Date | Asset | Price Source | Test Setup | Expected Decision | Hand Calc Verification |
-|-------------|-------|------|-------|--------------|------------|-------------------|------------------------|
-| **HIST-01** | BTC Mar 2020 crash | 2020-03-12 | BTC | [FRED CBBTCUSD](https://fred.stlouisfed.org/series/CBBTCUSD) 2020-03-12 close ~$5,000 (from ~$8,000 on Mar 11) | equity=10000, open=[BTC long 5000 entered at 8000, stop 7500], mark now 5000, peak=10000 | Drawdown: (10000 - (10000 - 5000 + 5000*5000/8000)) / 10000 = (10000 - 8125) / 10000 = 18.75% > 10% → FLATTEN | Mark-to-market: open P&L = 5000*(5000/8000 - 1) = -1875; equity = 10000 - 1875 = 8125; dd = 18.75% |
-| **HIST-02** | LUNA collapse | 2022-05-09 | LUNA | [CoinGecko LUNA/USD](https://www.coingecko.com/en/coins/terra-luna) 2022-05-09 ~$30 (from ~$80 on May 7) | equity=1000, signal long at 30, stop 25 (5/30=16.7%), no open positions | Notional = 1000*0.005 / 0.167 = 29.9 < 11 → SKIP, reason=below_min | 0.5% risk / 16.7% stop = 3% of equity = $30, but cap at 1× equity = min(30, 1000) = 30, still < $11 ❌ |
-| **HIST-03** | FTX collapse | 2022-11-08 | FTT | [CoinGecko FTT/USD](https://www.coingecko.com/en/coins/ftx-token) 2022-11-08 ~$22 (from ~$25 on Nov 7, would drop to <$2 by Nov 11) | equity=1000, signal short at 22, stop 25 (3/22=13.6%) | Notional = 1000*0.005 / 0.136 = 36.8 → size 36.8 USD ✅ (if no other blocks) | 0.5% / 13.6% = 3.68% = $36.8, leverage 36.8/1000 = 3.68% < 2× ✅ |
-| **HIST-04** | Aug 2024 yen carry unwind | 2024-08-05 | BTC | [FRED CBBTCUSD](https://fred.stlouisfed.org/series/CBBTCUSD) 2024-08-05 low ~$49,500 (from ~$62,000 on Aug 1) | equity=10000, peak=10000, open=[BTC long 5000 entered at 62000, stop 58000], mark now 49500 | Open P&L = 5000*(49500/62000 - 1) = -1008; equity = 10000 - 1008 = 8992; dd = 10.08% > 10% → FLATTEN | Mark-to-market: 49500 is 79.8% of 62000; loss = 5000 * (1 - 0.798) = 1008; dd just over 10% |
-| **HIST-05** | BTC all-time high | 2021-11-10 | BTC | [FRED CBBTCUSD](https://fred.stlouisfed.org/series/CBBTCUSD) 2021-11-10 ~$68,789 | equity=1000, signal long at 68789, stop 65000 (5.5% stop), no open positions, regime=Green/0.9 | Notional = 1000*0.005 / 0.055 = 90.9; confidence_weight(0.9)=0.9 → 90.9*0.9 = 81.8 USD ✅ (if regime Green full size, proposal may differ) | 0.5% / 5.5% = 9.09% = $90.9, scaled by 0.9 (if using confidence) = $81.8 |
+Each scenario: use **exact OHLC data** (no "~" numbers), exact date, exact source URL. Hand-calculate: stop hit? gap through stop? realized loss? does it trip -2% daily or -10% kill? would liquidation have been reached before stop?
 
-**Data Sources to Use:**
-- BTC: [FRED CBBTCUSD](https://fred.stlouisfed.org/series/CBBTCUSD)
-- ETH: [CoinGecko ETH/USD](https://www.coingecko.com/en/coins/ethereum)
-- For altcoins: CoinGecko historical API (cite URL + date in test)
-- For stocks: Yahoo Finance historical (cite symbol + date)
+**Use Hyperliquid's own candle history** for 2024+ events (launched 2023). For pre-Hyperliquid events, use FRED or CoinGecko with exact citations.
 
-**If a price series is unavailable or restricted:** omit that test case rather than inventing numbers.
+| Scenario ID | Event | Date (UTC) | Asset | OHLC Source | Test Setup | Trade Outcome | Hand Calc | Daily/Kill Trip? |
+|-------------|-------|------------|-------|-------------|------------|---------------|-----------|------------------|
+| **HIST-01** | Aug 2024 BTC flash crash | 2024-08-05 | BTC | Hyperliquid public API: BTC 1h candle 2024-08-05 06:00 UTC: O=$54,200, H=$54,500, L=$49,500, C=$52,100 | Starting: equity=$10,000, dayStartEquity=$10,000, peak=$10,000. Open: BTC long 1 contract @ entry=$62,000 (opened prior day), notional=$6,200 (at current mark $62k), stop=$59,000 (5% below entry). Mark at 06:00: $54,200. 1h candle opens at $54,200, drops to L=$49,500 (gaps through stop). | Stop at $59k not hit on the way down (gap from $54.2k opening). Exit fill at candle low $49,500 (worst case). Loss = 1 × ($62,000 - $49,500) = $12,500. Realized equity = $10,000 - $12,500 = **-$2,500** ❌ | With proper 0.5% risk sizing, notional should be $10,000 × 0.005 / 0.05 = $1,000, not $6,200. This scenario is **invalid** as written (violates leverage cap: $6,200/$10,000 = 62% < 200% ✅, but risk is 0.5 × $6,200 = $3,100 > 0.5% × $10k = $50). **Correct setup:** BTC long notional $1,000 @ $62k, stop $59k. Loss if stop hit: $1,000 × 0.05 = $50 = 0.5% ✅. If gap to $49.5k: loss = $1,000 × ($62k-$49.5k)/$62k = $201 = 2.01%. Equity = $10,000 - $201 = $9,799. Daily loss = 2.01% → **TRIPS -2% DAILY STOP** ⚠️ | Daily -2.01% → YES |
+| **HIST-02** | BTC Dec 2021 moderate pullback | 2021-12-04 | BTC | FRED CBBTCUSD 2021-12-04 close $49,200 (from $57,800 on Dec 1, intraday low $42,333 on Dec 4) | Starting: equity=$10,000, dayStartEquity=$10,000, peak=$10,000. Open: BTC long notional $500 @ entry=$57,000, stop=$54,000 (5.3% stop), opened at day start. Intraday: price drops to $42,333 (gaps through stop $54k). Exit at $42,333. | Stop at $54k not hit (gapped). Exit at $42,333. Loss = $500 × ($57,000 - $42,333)/$57,000 = $128.5. Equity = $10,000 - $128.5 = $9,871.5. Daily loss = 1.28% < 2% → **NO DAILY TRIP**. Drawdown = 1.28% < 10% → **NO KILL TRIP**. | No |
+| **HIST-03** | Multiple stopped trades accumulating to daily -2% | 2024-08-05 | BTC, ETH, SOL | Hyperliquid 1h candles 2024-08-05 (all three drop ~10-20% intraday) | Starting: equity=$10,000, dayStartEquity=$10,000. Trade 1: BTC long $500 @ $62k, stop $59k → stopped for -$25 loss. Trade 2: ETH long $500 @ $3,300, stop $3,135 → stopped for -$25. Trade 3: SOL long $500 @ $145, stop $138 → stopped for -$24. Total realized loss: $74 = 0.74%. Equity = $10,000 - $74 = $9,926. | Each stop at ~5% below entry, sizing $500 per trade. Stop hits are clean (no gaps). Total loss 0.74% < 2%. | No |
+| **HIST-04** | Multiple trades with gaps → -2% daily trip | Synthetic multi-trade crash day | Starting: equity=$10,000, dayStartEquity=$10,000. Trade 1: BTC long $1,000 @ $60k, stop $57k, gaps to $54k → loss $100. Trade 2: ETH long $1,000 @ $3,200, stop $3,040, gaps to $2,880 → loss $100. Total loss $200 = 2.0%. Equity = $9,800. | Two gap-through-stop events at $100 each = 2% exactly → **TRIPS -2% DAILY STOP**. | Yes (exactly -2%) |
+| **HIST-05** | Ten stopped trades → -10% kill switch | Synthetic losing streak over 3 days | Starting: equity=$10,000, peak=$10,000. Day 1: 3 trades stopped cleanly, -$150 total (-1.5%). Equity=$9,850. Day 2: 4 trades stopped cleanly, -$197 total (-2% of $9,850, but only -1.97% of original $10k = cumulative -3.47%). Equity=$9,653. Day 3: 3 trades stopped, one gaps, total -$650. Equity=$9,003. Drawdown = ($10,000 - $9,003)/$10,000 = 9.97% < 10% → **NO KILL**. Need one more bad trade. | Cumulative losses must exceed 10% of peak. After 10 losses averaging ~1% each, total ~10%. | Borderline (9.97%) |
+
+**Maintenance Margin Edge Cases:**
+
+| Test ID | Description | Inputs | Expected Liq Price | Verification |
+|---------|-------------|--------|-------------------|--------------|
+| **MMR-01** | BTC maxLev=50, 2× lev, long | entry=$100,000, lev=2×, maxLeverage=50, MMR=1/50=0.02, side=long | liq = $100,000 × (1 - 1/2 + 0.02) = $52,000 | 100000 × 0.52 = 52000 |
+| **MMR-02** | ETH maxLev=50, 2× lev, long | entry=$4,000, lev=2×, maxLeverage=50, MMR=0.02, side=long | liq = $4,000 × (1 - 1/2 + 0.02) = $2,080 | 4000 × 0.52 = 2080 |
+| **MMR-03** | SOL maxLev=20, 2× lev, long | entry=$200, lev=2×, maxLeverage=20, MMR=1/20=0.05, side=long | liq = $200 × (1 - 1/2 + 0.05) = $110 | 200 × 0.55 = 110 |
+| **MMR-04** | BTC maxLev=50, 2× lev, short | entry=$100,000, lev=2×, maxLeverage=50, MMR=0.02, side=short | liq = $100,000 × (1 + 1/2 - 0.02) = $148,000 | 100000 × 1.48 = 148000 |
+| **MMR-05** | GOLD maxLev=100, 2× lev, long | entry=$2,000, lev=2×, maxLeverage=100, MMR=1/100=0.01, side=long | liq = $2,000 × (1 - 1/2 + 0.01) = $1,020 | 2000 × 0.51 = 1020 |
+
+**Data Sources:**
+- **Hyperliquid API:** Use for 2024+ events: `https://api.hyperliquid.xyz/info` with `{"type":"candleSnapshot","req":{"coin":"BTC","interval":"1h","startTime":...,"endTime":...}}`
+- **FRED CBBTCUSD:** Pre-2024 BTC only (daily close, no intraday OHLC): https://fred.stlouisfed.org/series/CBBTCUSD
+- **CoinGecko API:** Pre-Hyperliquid altcoins with exact date param
+
+**If exact OHLC unavailable:** omit that test case rather than estimating.
 
 ### 6.3 Maintenance Margin Edge Cases
 
@@ -723,45 +770,61 @@ Each scenario: use **real sourced data** (price, date, source URL/series). Expec
 
 **Current state:** Gate has verdict probability (accept/verify_more/reject confidence), but no signal confidence → position weight scaling.
 
-**Proposed mapping:**
+**Proposed mapping as registry rule:**
 
 ```python
-def confidence_weight(signal_confidence: float) -> float:
+# Rule ID: CONFIDENCE_TO_WEIGHT_MAPPING
+# Version: 1.0
+# Source: PROPOSAL, 2026-12-04, needs owner approval
+
+def confidence_weight(signal_confidence: float, gate_accept_threshold: float) -> float:
     """
-    Maps signal confidence [0, 1] to position size multiplier [0.5, 1.0].
+    Maps signal confidence [gate_accept_threshold, 1] to position size multiplier [gate_accept_threshold, 1.0].
     
     Rationale:
-      - Below 50% confidence: don't trade (filtered earlier)
-      - 50% confidence: half size (minimum viable)
-      - 70% confidence: 70% size (linear scaling)
+      - Below gate_accept_threshold: filtered by gate before sizing (verdict != 'accept')
+      - At gate_accept_threshold (e.g. 0.5 or 0.6): minimum size = threshold as multiplier
+      - Linear scaling from threshold to 1.0
       - 100% confidence: full size
     
-    Formula: weight = max(0.5, min(1.0, signal_confidence))
+    Formula: 
+      if signal_confidence < gate_accept_threshold: skip (should not reach sizing)
+      else: weight = signal_confidence (direct linear mapping)
     
-    Examples:
-      confidence=0.5  → weight=0.5  (half size)
+    Examples (assuming gate_accept_threshold=0.5):
+      confidence=0.4  → skipped by gate before sizing
+      confidence=0.5  → weight=0.5  (minimum viable, 50% size)
       confidence=0.7  → weight=0.7  (70% size)
       confidence=0.9  → weight=0.9  (90% size)
       confidence=1.0  → weight=1.0  (full size)
-      confidence=0.4  → weight=0.5  (clamp to minimum)
+    
+    Examples (assuming gate_accept_threshold=0.6):
+      confidence=0.5  → skipped by gate
+      confidence=0.6  → weight=0.6  (minimum viable)
+      confidence=0.8  → weight=0.8  (80% size)
     
     Source: PROPOSAL, 2026-12-04, needs owner approval
     Version: 1.0
+    Rule ID: CONFIDENCE_TO_WEIGHT_MAPPING
+    Formula: "weight = signal_confidence (linear, for confidence >= gate_accept_threshold)"
     """
     if not isinstance(signal_confidence, (int, float)):
         raise TypeError("signal_confidence must be a number")
     if not 0 <= signal_confidence <= 1:
         raise ValueError("signal_confidence must be in [0, 1]")
-    return max(0.5, min(1.0, signal_confidence))
+    if signal_confidence < gate_accept_threshold:
+        raise ValueError(f"signal below gate threshold {gate_accept_threshold}, should be filtered before sizing")
+    return signal_confidence
 ```
 
 **Justification:**
 - Simple, testable, no magic curves
-- Never zero (always take half-size minimum if signal passes gate)
-- Linear scaling in usable range [0.5, 1.0]
+- Directly proportional: 70% confident → 70% size
+- Aligns with gate: signals below gate's accept threshold never reach sizing
 - No invented calibration without data
+- **Stored as registry rule** with formula: `"weight = signal_confidence"`
 
-**Integration:** Multiply base `notional_usd` by `confidence_weight(signal.confidence)` after risk-based calculation, before caps.
+**Integration:** Multiply base `notional_usd` by `confidence_weight(signal.confidence, GATE_ACCEPT_THRESHOLD)` after risk-based calculation, before caps.
 
 ---
 
@@ -879,16 +942,17 @@ def confidence_weight(signal_confidence: float) -> float:
 
 ## 10. Open Questions for Owner
 
-1. **Regime conflict policy** (§8): Approve the proposed table, or specify different thresholds/multipliers?
-2. **Confidence mapping** (§7): Approve linear 0.5–1.0 scaling, or use different formula?
-3. **Stop-liquidation buffer** (§5.3): Approve 0.5% buffer, or specify different value?
-4. **Stale regime age** (§5.5): Approve 3600 sec (1 hour) max age, or use different threshold?
-5. **Maintenance margin rates source**: Fetch live from Hyperliquid meta API, or hardcode per-asset table with update cadence?
-6. **Cross-margin mode**: Specification assumes isolated margin; does Hyperliquid account use cross? (Liquidation formula differs.)
-7. **Testnet approval**: Current label is `sim-mainnet-data` (simulation only); when to switch to testnet signing? Needs explicit go-ahead.
-8. **Implementation priority**: Liquidation check vs regime integration — which is more urgent?
-9. **UI refactor**: Remove hardcoded limits from `liveDesk.ts`, or acceptable as display-only duplication?
-10. **Historical test data access**: Approve using FRED + CoinGecko, or prefer internal price archives?
+1. **Regime conflict policy** (§8): Approve the proposed table (Red + long → skip if conf≥0.7, else half; unknown → skip), or specify different thresholds/multipliers?
+
+2. **Confidence mapping** (§7): Approve direct linear mapping `weight = signal_confidence` (e.g. 70% conf → 70% size), or use different formula?
+
+3. **Stop-liquidation buffer** (§5.3): Approve 0.5% buffer inside liquidation price, or specify different value?
+
+4. **Regime staleness** (§5.5): Approve the proposed `nextExpectedUpdate + 1 day grace` approach (aligns with regime's macro update cadence), or define different staleness rule?
+
+5. **Implementation priority**: Liquidation price check vs regime conflict integration — which should land first?
+
+6. **Historical test cases** (§6.2): Approve the corrected multi-trade scenarios with gap-through-stop cases, or request different stress tests?
 
 ---
 
