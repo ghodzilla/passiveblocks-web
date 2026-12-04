@@ -565,43 +565,63 @@ position_leverage = notional / equity
 account_leverage = sum(all_notional) / equity
 ```
 
-### 5.3 Liquidation Price (Hyperliquid Isolated Margin)
+### 5.3 Liquidation Price (Hyperliquid)
 
-**Source:** [Hyperliquid Docs — Leverage and Margin](https://hyperliquid.gitbook.io/hyperliquid-docs/trading/leverage-and-margin)
+**Source:** [Hyperliquid Docs — Liquidations](https://hyperliquid.gitbook.io/hyperliquid-docs/trading/liquidations)
 
 **Maintenance Margin Rate:**
 
-Hyperliquid's maintenance margin requirement is derived from each asset's maximum leverage:
+Hyperliquid's maintenance margin is **half of initial margin at maximum leverage**:
 ```
-maintenance_margin_rate = 1 / maxLeverage
+MAINTENANCE_LEVERAGE = 2 * maxLeverage
+maintenance_margin_rate = 1 / MAINTENANCE_LEVERAGE = 1 / (2 * maxLeverage)
 ```
 
 For example:
-- BTC with `maxLeverage=50` → MMR = 1/50 = 2% = 0.02
-- ETH with `maxLeverage=50` → MMR = 1/50 = 2% = 0.02
-- Lower-liquidity assets may have `maxLeverage=20` → MMR = 5% = 0.05
+- Asset with `maxLeverage=40` → MMR = 1/(2×40) = 1/80 = 1.25% = 0.0125
+- Asset with `maxLeverage=50` → MMR = 1/(2×50) = 1/100 = 1% = 0.01
+- Asset with `maxLeverage=20` → MMR = 1/(2×20) = 1/40 = 2.5% = 0.025
+- Asset with `maxLeverage=3` → MMR = 1/(2×3) = 1/6 = 16.7% = 0.167
 
-**Read `maxLeverage` from Hyperliquid meta API at decision time** and include its `asOf` timestamp. Do not hardcode per-asset MMRs; they can change.
+**Read `maxLeverage` from Hyperliquid meta API at decision time** and include its `asOf` timestamp. Assets with margin tiers use the tier applicable at the position value at liquidation. Do not hardcode per-asset MMRs; they can change.
 
-**Isolated Margin Liquidation Formula:**
+**Liquidation Formula (from Hyperliquid docs, exact):**
 
-For **longs**:
 ```
-liq_price = entry * (1 - 1/leverage + maintenance_margin_rate)
-         = entry * (1 - 1/leverage + 1/maxLeverage)
+liq_price = price - side * margin_available / position_size / (1 - l * side)
+
+where:
+  side = +1 for long, -1 for short
+  l = 1 / MAINTENANCE_LEVERAGE = 1 / (2 * maxLeverage)
+  
+  For cross margin:
+    margin_available = account_value - maintenance_margin_required
+  
+  For isolated margin:
+    margin_available = isolated_margin - maintenance_margin_required
+    
+  Liquidation uses MARK price, not last trade price.
 ```
 
-For **shorts**:
+**Assumption for this spec:** Engine uses **isolated margin mode** (verify with engine/testnet account settings). Cross-margin liquidation is different.
+
+**Isolated margin maintenance required:**
 ```
-liq_price = entry * (1 + 1/leverage - maintenance_margin_rate)
-         = entry * (1 + 1/leverage - 1/maxLeverage)
+maintenance_margin_required = position_notional * (1 / MAINTENANCE_LEVERAGE)
+                            = position_notional * (1 / (2 * maxLeverage))
 ```
 
-**Where:**
-- `entry` = entry price
-- `leverage` = position leverage = notional / margin
-- `maintenance_margin_rate` = 1 / maxLeverage (from meta API)
-- `maxLeverage` = venue's published maximum leverage for this asset
+**Simplified isolated liquidation for position opened at `entry` with `leverage`:**
+
+For **longs** (side=+1):
+```
+liq_price = entry * (1 - 1/leverage + 1/(2*maxLeverage))
+```
+
+For **shorts** (side=-1):
+```
+liq_price = entry * (1 + 1/leverage - 1/(2*maxLeverage))
+```
 
 **Stop Buffer Rule:**
 
@@ -624,14 +644,15 @@ Reason: `stop_outside_liquidation`
 BTC long entry at $100,000
 Position leverage: 2x
 maxLeverage: 50
-MMR = 1/50 = 0.02 (2%)
-Liq price = 100000 * (1 - 1/2 + 0.02) = 100000 * 0.52 = $52,000
+MAINTENANCE_LEVERAGE = 2 × 50 = 100
+MMR = 1/100 = 0.01 (1%)
+Liq price = 100000 * (1 - 1/2 + 0.01) = 100000 * 0.51 = $51,000
 
 Stop at 5% below entry: $95,000
-Buffer check: 95000 >= 52000 * 1.005 = 52260 ✅ PASS
+Buffer check: 95000 >= 51000 * 1.005 = 51255 ✅ PASS
 
 If stop at $50,000:
-50000 >= 52260 ❌ FAIL -> REJECT with reason stop_outside_liquidation
+50000 >= 51255 ❌ FAIL -> REJECT with reason stop_outside_liquidation
 ```
 
 ### 5.4 Regime Conflict Policy (PROPOSAL)
@@ -711,38 +732,67 @@ Each test: given inputs → expected output → hand calculation verification.
 | **STALE-REGIME-01** | Regime 1 hour 1 sec old | now=T0, regime.asOf=T0−3601s, MAX_REGIME_AGE=3600s | SKIP, reason=regime_stale | 3601 > 3600 |
 | **STALE-PRICE-01** | Mark price 6 sec old | now=T0, market.asOf=T0−6s, MAX_MARKET_AGE=5s | SKIP, reason=market_stale | 6 > 5 |
 
-### 6.2 Historical Scenario Tests (Real Data)
+### 5.4 Stop Fill Model (24/7 Market)
 
-**Key principle:** Asset price drop ≠ account drawdown. With 0.5% risk per trade and proper stops, an asset crash should mostly hit the stop and lose ~0.5% equity (plus gap/slippage). The account hits -2% daily or -10% kill only if multiple stops are hit in sequence, or gaps through stops accumulate losses.
+**Definition for test scenarios and expectations:**
 
-Each scenario: use **exact OHLC data** (no "~" numbers), exact date, exact source URL. Hand-calculate: stop hit? gap through stop? realized loss? does it trip -2% daily or -10% kill? would liquidation have been reached before stop?
+In a 24/7 perps market, stops fill when mark price crosses the stop level. For test scenarios:
 
-**Use Hyperliquid's own candle history** for 2024+ events (launched 2023). For pre-Hyperliquid events, use FRED or CoinGecko with exact citations.
+1. **Stop trigger:** Stop-market order triggers when mark price crosses the stop price
+2. **Fill price:**
+   - **If stop is crossed during continuous trading:** Fill = stop price ± slippage
+   - **If candle opens beyond stop (gap):** Fill = MAX(stop, candle_open) for longs, MIN(stop, candle_open) for shorts
+3. **Slippage assumption:** 0.1% adverse (10 bps) for liquid assets (BTC/ETH), 0.2% for others
+4. **Never fill at candle LOW/HIGH** unless stop is exactly there; use open if gap, or stop + slippage if crossed intracandle
 
-| Scenario ID | Event | Date (UTC) | Asset | OHLC Source | Test Setup | Trade Outcome | Hand Calc | Daily/Kill Trip? |
-|-------------|-------|------------|-------|-------------|------------|---------------|-----------|------------------|
-| **HIST-01** | Aug 2024 BTC flash crash | 2024-08-05 | BTC | Hyperliquid public API: BTC 1h candle 2024-08-05 06:00 UTC: O=$54,200, H=$54,500, L=$49,500, C=$52,100 | Starting: equity=$10,000, dayStartEquity=$10,000, peak=$10,000. Open: BTC long 1 contract @ entry=$62,000 (opened prior day), notional=$6,200 (at current mark $62k), stop=$59,000 (5% below entry). Mark at 06:00: $54,200. 1h candle opens at $54,200, drops to L=$49,500 (gaps through stop). | Stop at $59k not hit on the way down (gap from $54.2k opening). Exit fill at candle low $49,500 (worst case). Loss = 1 × ($62,000 - $49,500) = $12,500. Realized equity = $10,000 - $12,500 = **-$2,500** ❌ | With proper 0.5% risk sizing, notional should be $10,000 × 0.005 / 0.05 = $1,000, not $6,200. This scenario is **invalid** as written (violates leverage cap: $6,200/$10,000 = 62% < 200% ✅, but risk is 0.5 × $6,200 = $3,100 > 0.5% × $10k = $50). **Correct setup:** BTC long notional $1,000 @ $62k, stop $59k. Loss if stop hit: $1,000 × 0.05 = $50 = 0.5% ✅. If gap to $49.5k: loss = $1,000 × ($62k-$49.5k)/$62k = $201 = 2.01%. Equity = $10,000 - $201 = $9,799. Daily loss = 2.01% → **TRIPS -2% DAILY STOP** ⚠️ | Daily -2.01% → YES |
-| **HIST-02** | BTC Dec 2021 moderate pullback | 2021-12-04 | BTC | FRED CBBTCUSD 2021-12-04 close $49,200 (from $57,800 on Dec 1, intraday low $42,333 on Dec 4) | Starting: equity=$10,000, dayStartEquity=$10,000, peak=$10,000. Open: BTC long notional $500 @ entry=$57,000, stop=$54,000 (5.3% stop), opened at day start. Intraday: price drops to $42,333 (gaps through stop $54k). Exit at $42,333. | Stop at $54k not hit (gapped). Exit at $42,333. Loss = $500 × ($57,000 - $42,333)/$57,000 = $128.5. Equity = $10,000 - $128.5 = $9,871.5. Daily loss = 1.28% < 2% → **NO DAILY TRIP**. Drawdown = 1.28% < 10% → **NO KILL TRIP**. | No |
-| **HIST-03** | Multiple stopped trades accumulating to daily -2% | 2024-08-05 | BTC, ETH, SOL | Hyperliquid 1h candles 2024-08-05 (all three drop ~10-20% intraday) | Starting: equity=$10,000, dayStartEquity=$10,000. Trade 1: BTC long $500 @ $62k, stop $59k → stopped for -$25 loss. Trade 2: ETH long $500 @ $3,300, stop $3,135 → stopped for -$25. Trade 3: SOL long $500 @ $145, stop $138 → stopped for -$24. Total realized loss: $74 = 0.74%. Equity = $10,000 - $74 = $9,926. | Each stop at ~5% below entry, sizing $500 per trade. Stop hits are clean (no gaps). Total loss 0.74% < 2%. | No |
-| **HIST-04** | Multiple trades with gaps → -2% daily trip | Synthetic multi-trade crash day | Starting: equity=$10,000, dayStartEquity=$10,000. Trade 1: BTC long $1,000 @ $60k, stop $57k, gaps to $54k → loss $100. Trade 2: ETH long $1,000 @ $3,200, stop $3,040, gaps to $2,880 → loss $100. Total loss $200 = 2.0%. Equity = $9,800. | Two gap-through-stop events at $100 each = 2% exactly → **TRIPS -2% DAILY STOP**. | Yes (exactly -2%) |
-| **HIST-05** | Ten stopped trades → -10% kill switch | Synthetic losing streak over 3 days | Starting: equity=$10,000, peak=$10,000. Day 1: 3 trades stopped cleanly, -$150 total (-1.5%). Equity=$9,850. Day 2: 4 trades stopped cleanly, -$197 total (-2% of $9,850, but only -1.97% of original $10k = cumulative -3.47%). Equity=$9,653. Day 3: 3 trades stopped, one gaps, total -$650. Equity=$9,003. Drawdown = ($10,000 - $9,003)/$10,000 = 9.97% < 10% → **NO KILL**. Need one more bad trade. | Cumulative losses must exceed 10% of peak. After 10 losses averaging ~1% each, total ~10%. | Borderline (9.97%) |
+**Example:**
+- Long BTC @ $60k, stop $57k
+- 1h candle: O=$58k, L=$55k
+- Candle opens below stop → **gap through stop**
+- Fill = candle open $58k (worse than stop $57k)
+- Loss = ($60k - $58k) / $60k × notional = 3.33% × notional
 
-**Maintenance Margin Edge Cases:**
+### 6.2 Historical Scenario Tests (Real Data Only)
+
+**Key principle:** Asset price drop ≠ account drawdown. With 0.5% risk per trade and proper stops, an asset crash should hit stops and lose ~0.5% equity (plus gap/slippage). Account hits -2% daily or -10% kill only if multiple stops fire or large gaps accumulate.
+
+**All sizing follows spec formula:** `notional = (equity × 0.005 × confidence_weight) / stop_distance_pct`
+
+**Verified OHLC from Hyperliquid API or named sources below.**
+
+| Scenario | Date (UTC) | Asset | OHLC | Source | Setup (shows sizing calc) | Trade Outcome & Fill Model | Hand Calc (exact arithmetic) | Daily/Kill Trip? |
+|----------|------------|-------|------|--------|---------------------------|----------------------------|------------------------------|------------------|
+| **BTC Aug 2024 flash crash** | 2024-08-05 | BTC | Daily: O=$58,187, H=$58,356, L=$49,020, C=$53,978 | Hyperliquid API: `POST https://api.hyperliquid.xyz/info {"type":"candleSnapshot","req":{"coin":"BTC","interval":"1d","startTime":1722816000000,"endTime":1722902400000}}` → response: `{"t":1722816000000,"o":"58187.0","c":"53978.0","h":"58356.0","l":"49020.0"}` | Starting: equity=$10,000, dayStartEquity=$10,000, peak=$10,000<br>**Sizing:** 5% stop → notional = $10,000 × 0.005 / 0.05 = $1,000 (assume confidence=1.0)<br>Position: BTC long $1,000 @ entry=$62,000 (prior day), stop=$58,900 (5% below entry) | Daily candle opens at $58,187 < stop $58,900 → **gap through stop**<br>Fill = candle open $58,187<br>Loss = $1,000 × ($62,000 - $58,187)/$62,000 = **$61.50** | Equity = $10,000 - $61.50 = $9,938.50<br>Daily loss = 0.615% < 2% | **NO** |
+| **BTC Aug 2024 (wider stop)** | 2024-08-05 | BTC | Same: O=$58,187, L=$49,020 | Same Hyperliquid API response | Starting: equity=$10,000<br>**Sizing:** 10% stop → notional = $10,000 × 0.005 / 0.10 = $500<br>Position: BTC long $500 @ entry=$62,000, stop=$55,800 (10% below) | Candle drops to L=$49,020 < stop $55,800 → **gap through stop**<br>Fill = candle open $58,187 (opens above stop, then drops)<br>**Assumption:** stop hit intraday at $55,800 + 0.1% slip = $55,744<br>Loss = $500 × ($62,000 - $55,744)/$62,000 = **$50.42** | Equity = $10,000 - $50.42 = $9,949.58<br>Daily loss = 0.504% < 2% | **NO** |
+
+**Note on 2024-08-05 scenarios:** Hyperliquid daily candle shows open $58,187, low $49,020. Without hourly OHLC showing exact intraday path, fill modeling assumptions matter. Conservative: if stop is between open and low, assume hit intraday at stop + slippage. Worst case: filled at open if opening gap. More granular hourly candles would provide exact path.
+
+**Additional historical cases marked NOT VERIFIED** (Hyperliquid API returned empty for hourly 2024-08-05 BTC; FRED has only daily close for pre-2023):
+
+| Event | Why Not Verified | Status |
+|-------|------------------|--------|
+| BTC Dec 2021 $42k low | FRED CBBTCUSD has daily close only, no intraday OHLC | NOT VERIFIED - omit unless CoinGecko/alternative source fetched |
+| Multi-asset 2024-08-05 (ETH, SOL) | Hyperliquid API returned empty for hourly granularity on tested timestamps | NOT VERIFIED - need correct timestamp format or daily only |
+
+### 6.3 Synthetic Boundary Tests
+
+**These use constructed inputs to test exact rule boundaries. No claim of real historical events.**
+
+| Test ID | Scenario | Setup (show sizing) | Expected Outcome | Hand Calc | Daily/Kill? |
+|---------|----------|---------------------|------------------|-----------|-------------|
+| **SYN-01** | Two gaps → exactly -2% daily | Starting: equity=$10,000, dayStart=$10,000<br>**Trade 1:** 5% stop → notional=$1,000, stop at -5%, gap to -10%<br>Loss = $1,000 × 0.10 = $100<br>**Trade 2:** 5% stop → notional=$1,000, gap to -10%<br>Loss = $100 | Two $100 losses | Total loss = $200<br>Equity = $9,800<br>Daily loss = 2.0% | **YES** (exactly -2%) |
+| **SYN-02** | Ten clean stops → cumulative -5% | Starting: equity=$10,000, peak=$10,000<br>Each trade: 5% stop, notional $1,000, clean stop hit<br>Loss per trade = $1,000 × 0.05 = $50 | 10 trades × $50 = $500 total | Equity = $10,000 - $500 = $9,500<br>Drawdown = 5% < 10% | **NO** |
+| **SYN-03** | -10% kill boundary | Starting: equity=$10,000, peak=$10,000<br>20 clean stops at $50 each = $1,000 total loss | 20 stops | Equity = $9,000<br>Drawdown = 10.0% | **YES** (exactly -10%) |
+
+**Maintenance Margin Edge Cases (Corrected with MMR = 1/(2×maxLeverage)):**
 
 | Test ID | Description | Inputs | Expected Liq Price | Verification |
 |---------|-------------|--------|-------------------|--------------|
-| **MMR-01** | BTC maxLev=50, 2× lev, long | entry=$100,000, lev=2×, maxLeverage=50, MMR=1/50=0.02, side=long | liq = $100,000 × (1 - 1/2 + 0.02) = $52,000 | 100000 × 0.52 = 52000 |
-| **MMR-02** | ETH maxLev=50, 2× lev, long | entry=$4,000, lev=2×, maxLeverage=50, MMR=0.02, side=long | liq = $4,000 × (1 - 1/2 + 0.02) = $2,080 | 4000 × 0.52 = 2080 |
-| **MMR-03** | SOL maxLev=20, 2× lev, long | entry=$200, lev=2×, maxLeverage=20, MMR=1/20=0.05, side=long | liq = $200 × (1 - 1/2 + 0.05) = $110 | 200 × 0.55 = 110 |
-| **MMR-04** | BTC maxLev=50, 2× lev, short | entry=$100,000, lev=2×, maxLeverage=50, MMR=0.02, side=short | liq = $100,000 × (1 + 1/2 - 0.02) = $148,000 | 100000 × 1.48 = 148000 |
-| **MMR-05** | GOLD maxLev=100, 2× lev, long | entry=$2,000, lev=2×, maxLeverage=100, MMR=1/100=0.01, side=long | liq = $2,000 × (1 - 1/2 + 0.01) = $1,020 | 2000 × 0.51 = 1020 |
-
-**Data Sources:**
-- **Hyperliquid API:** Use for 2024+ events: `https://api.hyperliquid.xyz/info` with `{"type":"candleSnapshot","req":{"coin":"BTC","interval":"1h","startTime":...,"endTime":...}}`
-- **FRED CBBTCUSD:** Pre-2024 BTC only (daily close, no intraday OHLC): https://fred.stlouisfed.org/series/CBBTCUSD
-- **CoinGecko API:** Pre-Hyperliquid altcoins with exact date param
-
-**If exact OHLC unavailable:** omit that test case rather than estimating.
+| **MMR-01** | BTC maxLev=50, 2× lev, long | entry=$100,000, lev=2×, maxLeverage=50, MMR=1/100=0.01, side=long | liq = $100,000 × (1 - 1/2 + 0.01) = **$51,000** | 100000 × 0.51 = 51000 |
+| **MMR-02** | ETH maxLev=50, 2× lev, long | entry=$4,000, lev=2×, maxLeverage=50, MMR=0.01, side=long | liq = $4,000 × (1 - 1/2 + 0.01) = **$2,040** | 4000 × 0.51 = 2040 |
+| **MMR-03** | Low-liq asset maxLev=20, 2× lev, long | entry=$200, lev=2×, maxLeverage=20, MMR=1/40=0.025, side=long | liq = $200 × (1 - 1/2 + 0.025) = **$105** | 200 × 0.525 = 105 |
+| **MMR-04** | BTC maxLev=50, 2× lev, short | entry=$100,000, lev=2×, maxLeverage=50, MMR=0.01, side=short | liq = $100,000 × (1 + 1/2 - 0.01) = **$149,000** | 100000 × 1.49 = 149000 |
+| **MMR-05** | High-leverage asset maxLev=40, 2× lev, long | entry=$1,000, lev=2×, maxLeverage=40, MMR=1/80=0.0125, side=long | liq = $1,000 × (1 - 1/2 + 0.0125) = **$512.50** | 1000 × 0.5125 = 512.50 |
 
 ### 6.3 Maintenance Margin Edge Cases
 
