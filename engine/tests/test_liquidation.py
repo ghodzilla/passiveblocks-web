@@ -150,7 +150,7 @@ def test_stop_inside_liquidation_long_at_buffer():
         now=T0,
     )
     assert result.accepted is False
-    assert result.reason == "stop_outside_liquidation"
+    assert "stop_outside_liquidation" in result.reason
 
 
 def test_stop_inside_liquidation_short_at_buffer():
@@ -239,30 +239,8 @@ def test_liquidation_low_leverage_asset():
     assert simplified - exact == pytest.approx(2.44, rel=1e-2)
 
 
-# Historical test cases would go here with real Binance kline data
-# Example structure:
-#
-# def test_btc_march_2020_crash():
-#     """
-#     BTC crash 12 Mar 2020 from Binance klines.
-#     Source: https://data.binance.vision/data/spot/daily/klines/BTCUSDT/1h/BTCUSDT-1h-2020-03-12.zip
-#     
-#     Actual OHLC (verify with fetched data):
-#       2020-03-12 12:00 UTC: O=7900, H=7950, L=3800, C=5200
-#     
-#     Setup: BTC long $1,000 @ $7,900, stop $7,505 (5%), isolated margin $500 (2× lev), maxLev=50
-#     
-#     Liquidation price (exact):
-#       ... calculation here ...
-#     
-#     Outcome:
-#       Candle drops to L=3800, far below both stop and liq
-#       Stop should trigger intraday at $7,505 ± slip
-#       If gap, fill at candle open next hour
-#       Loss = ...
-#     """
-#     # Implementation would fetch/commit real Binance data
-#     pytest.skip("Historical Binance data not yet committed")
+# Historical test cases with real Binance kline data
+# See test_liquidation_historical.py
 
 
 def test_rules_registry_values():

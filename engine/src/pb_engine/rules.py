@@ -181,6 +181,15 @@ RULES: dict[str, Rule] = {
         effective_from=date(2026, 12, 5),
         version=1,
     ),
+    "MARGIN_MODE_POLICY": Rule(
+        id="MARGIN_MODE_POLICY",
+        description="Liquidation margin mode policy for safety",
+        value=0.0,  # Policy-based, not numeric
+        unit="policy",
+        source="spec:2026-12-05:check_both_use_stricter:pending_testnet",
+        effective_from=date(2026, 12, 5),
+        version=1,
+    ),
 }
 
 

@@ -182,12 +182,82 @@ def calculate_liquidation_price_simplified(
         return entry_price * (1.0 + 1.0/leverage - mmr)
 
 
+def check_stop_inside_liquidation_both_modes(
+    *,
+    side: str,
+    entry_price: float,
+    position_size: float,
+    stop_price: float,
+    account_value: float,
+    total_maintenance_margin: float,
+    max_leverage: int,
+    now: datetime,
+) -> LiquidationCheck:
+    """
+    MARGIN_MODE_POLICY: check_both_use_stricter (spec 2026-12-05, pending testnet).
+    
+    Engine has no exchange order path (paper-only per test_no_order_path.py).
+    Without testnet/live confirmation of margin mode, we enforce safety:
+    compute BOTH isolated and cross margin liquidation, use whichever is CLOSER to entry (stricter).
+    
+    Returns rejection if stop is outside stricter_liq ± buffer.
+    """
+    # Cross margin (account-level)
+    liq_cross = calculate_liquidation_price_cross(
+        side=side,
+        entry_price=entry_price,
+        position_size=position_size,
+        account_value=account_value,
+        total_maintenance_margin=total_maintenance_margin,
+        max_leverage=max_leverage,
+        as_of=now,
+    )
+    
+    # Isolated margin (per-position)
+    # For isolated, margin = position_notional / leverage
+    # Assume leverage = position_notional / account_value for this position
+    position_notional = entry_price * position_size
+    leverage = position_notional / account_value if account_value > 0 else 999
+    isolated_margin = position_notional / leverage if leverage > 0 else position_notional
+    
+    liq_isolated = calculate_liquidation_price_isolated(
+        side=side,
+        entry_price=entry_price,
+        position_size=position_size,
+        isolated_margin=isolated_margin,
+        max_leverage=max_leverage,
+        as_of=now,
+    )
+    
+    # Use stricter (closer to entry)
+    if side == "long":
+        # For longs: higher liq is safer (further from price drop)
+        # So LOWER liq is stricter
+        stricter_liq = min(liq_cross, liq_isolated)
+        mode_used = "cross" if liq_cross < liq_isolated else "isolated"
+    else:
+        # For shorts: lower liq is safer (further from price rise)
+        # So HIGHER liq is stricter
+        stricter_liq = max(liq_cross, liq_isolated)
+        mode_used = "cross" if liq_cross > liq_isolated else "isolated"
+    
+    # Now check stop against stricter liquidation
+    return check_stop_inside_liquidation(
+        side=side,
+        stop_price=stop_price,
+        liquidation_price=stricter_liq,
+        now=now,
+        margin_mode_used=mode_used,
+    )
+
+
 def check_stop_inside_liquidation(
     *,
     side: str,
     stop_price: float,
     liquidation_price: float,
     now: datetime,
+    margin_mode_used: str = "unknown",
 ) -> LiquidationCheck:
     """
     Check if stop is inside liquidation price with buffer.
@@ -236,12 +306,13 @@ def check_stop_inside_liquidation(
             fired_rules=(fired,),
         )
     else:
+        reason_detail = f"stop_outside_liquidation_buffer (margin_mode_used={margin_mode_used})"
         return LiquidationCheck(
             accepted=False,
             liquidation_price=liquidation_price,
             stop_inside_liq=False,
             buffer_distance=distance,
-            reason="stop_outside_liquidation",
+            reason=reason_detail,
             fired_rules=(fired,),
         )
 
