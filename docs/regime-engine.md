@@ -1,250 +1,156 @@
-# Macro Regime Engine (phase 1)
+# Regime signal engine
 
-Owner-only page at `/private/regime`. It scores liquidity, policy path, credit, the US−AU growth differential, CFTC positioning, and an AI capex and concentration gauge, then maps the regime to a risk budget. It is an educational research tool, not financial advice, and it is not linked from the public nav, the OS nav, or the sitemap.
+The page at `/private/regime` renders one pure pipeline. Inputs are stored observations. Outputs are three signals and one colour. A number on the page is a field of that result, with the series id and the observation date beside it.
 
-`/private/regime` does not use Supabase. The owner signs in with a password at `/private/login`. `/os` and `/drafts` still use the Supabase magic-link login and `OS_ALLOWED_EMAILS` / `ALLOWED_IPS`. Those lists do not open this page.
+This is not the regime-v2 composite, and it is not a gauge. The composite, the paper book, and the themes still run inside the daily refresh. Their rules are unchanged. The page no longer draws them.
 
-## Required environment variables
+## What the page used to show
 
-Set these in Vercel (Production and Preview). Do not commit values. This change does not edit Vercel settings.
+`app/private/regime/page.tsx` used to call `toDruckPanel` and `toControlRoom`, then `RegimeDashboard`. The colour on that board came from `classifyRead` in `lib/regime/druck.ts`. The pictures around it did not.
 
-| Variable | Required | Purpose |
+These were on the screen and are not engine output:
+
+| What was on screen | Where it was produced | Why it is not a signal |
 | --- | --- | --- |
-| `REGIME_PASSWORD_HASH` | Yes, for password sign-in | scrypt hash of the owner password. See the command below. |
-| `REGIME_SESSION_SECRET` | Yes, for password sign-in | HMAC key for the session cookie. At least 32 characters. `openssl rand -base64 32` |
-| `FRED_API_KEY` | Yes, for live scores | Free key from https://fred.stlouisfed.org/docs/api/api_key.html. The same key fetches IPG3344S for the capex leg. |
-| `CRON_SECRET` | Yes, for the scheduled refresh | Long random string. Vercel sends it as `Authorization: Bearer $CRON_SECRET` on the cron request. It does not unlock the HTML page. |
-| `REGIME_ALLOWED_IPS` | No | Optional comma-separated IPs that can open the page without a password. This is **not** `ALLOWED_IPS`. Leave it unset to require the password. |
-| `REGIME_WATCHLIST` | No | Comma-separated stock symbols that replace the default watchlist (US megacaps and a liquid ASX 20 slice). Example: `AAPL,BHP.AX`. Leave unset for the built-in list. An empty value shows no stocks. No price API key is required. |
-| `REGIME_CAPITAL` | No | Paper-portfolio capital in dollars. Default `100000`. A value saved on the owner page wins over this. |
-| `REGIME_TARGET_CAGR` | No | Old display setting. The page no longer shows it. The book is judged on beating a 60/40 mix (60% SPY and 40% IEF, rebalanced monthly, after costs) on Sharpe, over five years. Real money waits on 12 months of the live paper record. |
-| `REGIME_DATABASE_URL` | Yes, for a saved desk | Pooled Neon connection string (the hostname contains `-pooler`) for database `regime` on project `dark-credit-39672712`. Server-only. This is not the Supabase `DATABASE_URL`. The app does not set it and does not log it. |
+| Gauge needle | `gaugeNeedle` in `lib/regime/controlRoom.ts` | A 0–1 position on a fixed scale. Liquidity uses ±0.40 around +0.10 (`LIQUIDITY_GAUGE_HALF`). Spreads use at least 1 point either side of the old level (`SPREAD_GAUGE_FLOOR`). The S&P uses ±10% of the 200-day (`TREND_GAUGE_HALF`). None of those scales is the pass rule. |
+| Split arc, tick, donut | `SemiGauge` and the book card in `components/regime/RegimeDashboard.tsx` | Drawn in the component. The engine does not emit an arc or a needle. |
+| "N of 3 checks pass" | `room.checks.filter` in the component | A count of the same three booleans. The booleans themselves come from the stored book checks. |
+| Book value, invested, cash, cap label, gain versus cost | `toControlRoom` | Paper-book display. Not a regime signal. |
+| Since-start book versus 60/40 versus QQQ | `walkSixtyForty` | Needs two filled weeks. The 60/40 line is SPY plus IEF, not the S&P index. |
+| Holdings, thesis, sell-if, waiting chips, IBKR order card | `ControlRoomModel` | Orders are text for a person to type. Nothing is sent. |
+| 13F, shadow, freshness, scorecard, retired books | folds in `RegimeDashboard` | Context. The shadow book is a different rule. See below. |
+| Fallback pass flags | `checksFor` | If a stored check is missing, the component re-derives the boolean. Trend uses `price >= average`. The book uses `price > average`. Equality therefore passed on the gauge and fails in the book. |
+| Sample red week | `lib/regime/previewFixture.ts` via `/dev/regime-preview` | Fixture data. The route calls `notFound()` unless `NODE_ENV !== 'production'` and `REGIME_FIXTURE_PREVIEW=1`. It cannot render in production. |
+| Backtest sentences | `DRUCK_BACKTEST` in `lib/regime/druck.config.ts` | Hardcoded copy. Not a live observation. |
 
-Apply `db/regime/001_durable_state.sql` with the direct connection (hostname without `-pooler`) as `regime_owner` on database `regime`, branch `br-crimson-pine-bbjnrwel`. The file is idempotent and contains no password. After you create a `regime_app` role in the Neon console, run the file again so that role receives row access only. Put the pooled URL for `regime_app` in `REGIME_DATABASE_URL`. The app does not run the migration.
+The dashboard component is still in the repo for that gated preview. The production page does not import it.
 
-No Blob token and no journal file path are read. Without `REGIME_DATABASE_URL`, the page says so and new buys stay off. Serverless disk is not a fallback. Themes, ATR sizing, and the dip rule do not add another variable. SPY, RSP, SMH, and the crypto pairs come from the same Yahoo chart endpoint. `DFII10` and `DTWEXBGS` use `FRED_API_KEY`. If that key is missing, scarcity stays off and the gap is labeled. IPG3344S is skipped the same way.
+## Two different regimes
 
-`REGIME_OWNER_EMAILS` is no longer read. A Supabase session does not open `/private/regime`.
+Do not mix these up.
 
-If `REGIME_PASSWORD_HASH` or `REGIME_SESSION_SECRET` is missing or malformed, and `REGIME_ALLOWED_IPS` does not match, every regime page and API is a 404. The login form is not shown. That is the default.
+**regime-v2** (`lib/regime/model.ts`, `lib/regime/classify.ts`, `RULES_VERSION` in `lib/regime/constants.ts`) is a weighted composite of six z-scores: liquidity, policy, credit, growth, positioning, and AI. Labels are risk-on, transitional, tightening, and crisis. `MODEL_BUDGET` gives risk-on a max gross of 1.5. That budget is not the paper book, and this page does not apply it. The paper book stays long-only and unleveraged.
 
-### Generate the password hash
+**The live colour** is `classifyRead`. Three checks. Zero fails is green, one is amber, two or more is red. A missing input returns no colour. It is not stored as a fail, and it is not turned into red. The new `combine` keeps that rule.
 
-The hash format is `scrypt$16384$8$1$<salt>$<hash>` (scrypt N=16384, r=8, p=1, 16-byte salt, 32-byte key). The script prints the hash on stdout and does not store the password.
+`classifyReadV2` adds rates, the dollar, and a second liquidity check. Green is zero fails, amber is one or two, red is three or more. The comment on the function says the live book does not call it. It stays a shadow rule. It was not copied into the page.
 
-```bash
-REGIME_PASSWORD='choose-a-long-password' npm run regime:hash-password
-```
+## Inputs
 
-The password must be at least 12 characters. Copy the printed line into `REGIME_PASSWORD_HASH`, then unset `REGIME_PASSWORD`.
+The live colour uses three series groups. The refresh also fetches other series for the composite and the themes. Those others are listed so a reader can see they do not enter this pipeline.
 
-Generate the session secret separately:
+| Series | Source | Used by this pipeline | Fetched | Stored before this change |
+| --- | --- | --- | --- | --- |
+| `WALCL` | FRED, Fed total assets, millions of USD, weekly | Liquidity | `fetchFredSeries` in `lib/regime/fred.ts`, from `FRED_OBSERVATION_START` (`2012-01-01`) | Only the latest freshness row and the computed liquidity z on the snapshot. The history was dropped. |
+| `WTREGEN` | FRED, Treasury General Account, millions, weekly | Liquidity | same | same |
+| `RRPONTSYD` | FRED, overnight reverse repo, billions of USD, daily | Liquidity. Multiplied by 1000 to get millions. | same | same |
+| `BAMLH0A0HYM2` | FRED, ICE BofA US high-yield OAS, percent, daily | Credit | same | Latest freshness value only. Not the print from three months earlier. |
+| `SPY` | Yahoo chart, adjusted close | Trend. This is the fund, not the index level. | `fetchYahooBars('SPY')` in `lib/regime/engine.ts` (the fetch module), default range 5 years | Price-book bars when SPY is in the book. Not a guaranteed 200 closes on every old row. |
 
-```bash
-openssl rand -base64 32
-```
+Also fetched, and not inputs to this pipeline: `DGS2`, `DFEDTARU`, `DFF`, `T10Y2Y`, `USALOLITOAASTSAM`, `AUSLOLITOAASTSAM`, `IPG3344S`, `DFII10`, `DTWEXBGS`, CFTC positioning, RSP, SMH, AUDUSD, and the rest of the price book.
 
-Put that value in `REGIME_SESSION_SECRET`.
+`fetchFredSeries` puts `FRED_API_KEY` on the request and does not copy it into errors. The key is not in this repo.
 
-## Session
+FRED's own note, confirmed by the file pulled on 4 Dec 2026, says that from April 2026 `BAMLH0A0HYM2` includes about three years of observations. The live graph file from that pull runs from 2023-12-05 to 2026-12-03. Older credit prints are not on that file. See "What could not be sourced".
 
-A successful login sets `pb_regime_session`. The cookie is `httpOnly`, `Secure`, `SameSite=Strict`, and expires after 12 hours (absolute expiry inside the signed payload). The signature is HMAC-SHA256. Logout is `POST /api/regime/logout`, which clears the cookie.
+The fetch is the latest revised print. `lib/regime/alfredAsOf.ts` can read an ALFRED vintage, and the research replay uses vintages. The live refresh does not. A historical test here is what the formula says about the revised series, not what the book would have printed that morning.
 
-Failed passwords are counted in memory per IP: 5 failures in 15 minutes locks that IP for 15 minutes, and a correct password during the lock is still rejected. Each serverless instance keeps its own counter.
+## Where a print is stored
 
-The snapshot cache is Next.js `unstable_cache` (Vercel runtime cache, tag `regime-snapshot`, one hour). It is not Supabase. FRED and CFTC fetches are `no-store`.
+No SQL migration. `regime_refresh` is still one row, `id = 1`, payload JSON. The next successful refresh adds `payload.observations[]`. Each element is `{ seriesId, source, value, observationDate, fetchedAt }`. `fetchedAt` is when that refresh pulled the value. It is not an ALFRED vintage.
 
-Daily ETF and stock prices use the same tag. The source is the Yahoo chart endpoint (`query1` / `query2`, adjusted close, two-year daily range). It does not need a paid key. Stooq’s CSV is behind a browser check from this host, so it is not used. A symbol that fails is recorded as a gap. Prices are never filled in or invented.
+`lib/regime/refreshRun.ts` builds that array from the WALCL, WTREGEN, RRPONTSYD, BAMLH0A0HYM2, and SPY series the refresh already fetched. A failed fetch keeps the previous array. Rows written before this field have no array. The page then shows unknown for liquidity and credit. If that older row has SPY bars on the price book, the trend can use those bars. It does not invent the Fed series from the stored z-score.
 
-## Macro plays and stock ideas
+`regime_refresh_attempts` still stores health only. `regime_druck` still stores the paper-book snapshot. Neither was altered.
 
-The owner page adds a playbook for the current regime: preferred and avoid expressions across equity sectors and factors, duration, USD and AUD, gold, and cash. Tickers are liquid US-listed and ASX-listed ETFs (sector SPDRs, TLT/IEF/SHY, GLD, UUP, FXA, VAS/VGS/IOZ, AAA/BILL, and the ASX gold ETF).
+## Transforms and thresholds
 
-Each candidate is marked Confirmed only when this print prefers it and three daily signals agree: 12–1 month momentum above zero, price above the 200-day average, and a 5-session return z-score below 1.5. Otherwise the row is Watch or Avoid. Cash ETFs do not need an uptrend. Suggested max weight is the regime vol target divided by 20-day annualised volatility, capped at 20% for a tactical ETF and 2% for a watchlist stock, then scaled so the book stays inside the gross and net budget. A name that is not Confirmed is not sized. Each row shows the invalidation (200-day break, momentum flip, or regime/action change) and the bar date.
+The functions live in `lib/regime/engine/`. They take observations and a decision date. They do not read the clock, the environment, or the network. The page passes `snapshot.today` from the stored refresh as the decision date. It does not call `Date.now` inside the engine.
 
-When the regime action is do nothing or reduce risk, that banner is repeated and candidates are limited to defensive and cash expressions. The stock watchlist is stood down.
+**Liquidity.** Net liquidity in millions is `WALCL − WTREGEN − RRPONTSYD × 1000`, on each WALCL week that has both of the other prints on or before it (`netLiquidityMillions`). The signal is the z-score of the change across 13 observations, not across 91 calendar days. The window is 156 changes, minimum 52, sample standard deviation with n − 1, current point included, result capped at ±3 (`zScoreSeries`). Pass when the score is at least `+0.10` (`DRUCK_LIQUIDITY_MIN`), with the book's existing tolerance of `1e-12`.
 
-## AI capex and concentration
+**Credit.** Latest `BAMLH0A0HYM2` on or before the decision, against the print on or before three calendar months earlier (`threeMonthsBefore`: 31 March goes to 31 December, 31 May goes to 28 or 29 February). Pass when `now <= then`, with the book's tolerance of `1e-9`. A print more than 10 days before the date it is standing in for is unknown.
 
-Rules version `regime-v2` adds a sixth component, base weight **8%**. The other five keep their previous proportions on the remaining 92% (liquidity 0.276, policy 0.184, credit 0.230, growth 0.138, positioning 0.092). A missing leg is dropped and the rest are renormalised. The gauge is not part of the core: liquidity, policy, and credit still have to exist before a composite is published, and a missing AI print does not block the regime.
+**Trend.** Last 200 positive SPY adjusted closes on or before the decision. Pass only when the close is strictly above their mean. A close equal to the mean fails. Fewer than 200 closes is unknown.
 
-The blend is the equal average of whichever legs have a trailing z-score (252 observations, 126 minimum, winsorised at ±3):
+**Stale.** The book refuses a liquidity score or a high-yield print older than 10 days (`STALE_AFTER_DAYS.daily`), and an SPY close more than 5 days before the decision (`seriesProblems` in `lib/regime/druck.ts`). Those cutoffs are kept. The macro model's 21-day weekly limit is not used for this colour. Age equal to the cutoff is still a result. One day past it is unknown.
 
-| Leg | Series | Sign |
-| --- | --- | --- |
-| Index concentration | log(SPY / RSP), adjusted close | Sign-flipped. Cap-weight beating equal-weight is fragility, so a high raw z lowers the composite. |
-| Semiconductors | log(SMH / SPY) | A rise versus the market is risk-on. |
-| Hardware capex proxy | FRED `IPG3344S`, industrial production of semiconductors and other electronic components | A rise is risk-on. Omitted, with a labeled gap, when the fetch fails. |
+**Colour.** `combine` counts fails. Zero is green, one is amber, two or more is red. Any unknown signal makes the colour unknown. Unknown is not counted as a fail, so two failing signals plus one missing series stay unknown rather than becoming red.
 
-Dollar hyperscaler capex is not a separate series. Data-center electricity demand is omitted: no free series isolates it, and utilities (XLU) are not used as a stand-in. A price leg older than 10 days is left out of the live print. Capex uses the 75-day monthly stale limit. The history column keeps the point-in-time blend.
+## Confidence
 
-Because the weight is 8%, a full ±3 concentration spike on an otherwise flat book stays inside the |composite| < 0.35 no-edge band.
+Confidence is the product of three factors, each from 0 to 1, rounded to 6 decimal places. There is no fitted weight.
 
-## Crowding, overlap, and signal health
+1. **Freshness.** 1 when the print is inside its expected cadence: 7 days for the weekly liquidity score, 3 days for the daily spread and for SPY (a Friday close is still the latest close on Monday). It falls in a straight line to 0 at the stale cutoff above. Past the cutoff the signal is unknown, not a pass with confidence 0. On the cutoff itself the result stands and this factor is 0.
+2. **Coverage.** Liquidity is the number of changes in the window divided by 156. Fewer than 52 is unknown. Credit is 1 when both prints sit inside the 10-day gap, otherwise unknown. Trend is 1 when all 200 closes exist, otherwise unknown. A short history is never a low-confidence pass.
+3. **Margin.** Distance from the line, divided by a fixed scale, and capped at 1.
+   - Liquidity is already a z-score, so the scale is 1. Margin is `|z − 0.10|`, capped at 1.
+   - Credit is `|spread now − spread then|` divided by the sample standard deviation of three-month changes over up to 252 prints. Fewer than 20 such changes, or a flat history, uses 0.5 and the reason says so.
+   - Trend is `|close − average|` divided by the sample standard deviation of the 200 closes. A flat window uses 0.5 and the reason says so.
 
-Average pairwise correlation uses the last 60 overlapping daily log returns across the price book (playbook ETFs, the watchlist, and the theme names, including BTC-USD, ETH-USD, and SOL-USD). It is unknown, and weights are not scaled, until at least 8 series produce at least 28 pairs. Dispersion is the cross-sectional standard deviation of 20-day returns. It is shown and does not scale weights a second time.
+A signal that is unknown has confidence 0 and `pass: null`. The regime confidence is the lowest of the three signal confidences. The regime `asOf` is the oldest observation date that entered any signal. Each signal's own `asOf` is the date of its latest print.
 
-| Average correlation | Risk-weight scale |
-| --- | --- |
-| At or below 0.55 | 1 |
-| Between 0.55 and 0.70 | Linear from 1 down to 0.50 |
-| At or above 0.70 | 0.50 |
+Sitting on the line is a real result with margin 0. An equal spread passes (`<=`) with confidence 0. An equal SPY close fails (`>`) .
 
-Cash is not scaled. The scale is applied after the gross and net budget, and it only reduces weights.
+## Inconsistencies that were not silently changed
 
-Confirmed ideas in the AI/megacap cluster share one group cap of **25%**: QQQ, XLK, XLC, SMH, NVDA, MSFT, AAPL, AMZN, GOOGL, META, AVGO, TSLA, VGS.AX, BTC-USD, ETH-USD, and SOL-USD. SPY is not in that list. Confirmed pairs with a 60-day correlation of at least 0.80 are grouped the same way. The page shows combined weight before and after the cap. If pairwise correlation cannot be computed, the identity cap still applies and the gap says so.
+- The page colour is the three-check book rule. The regime-v2 composite and `classifyReadV2` are different rules and stay off this page.
+- In late October 2008 and on 23 March 2020 the liquidity z-score is capped at +3 and passes, because the Fed balance sheet jumped. The colour is still red because credit and the trend fail. A liquidity pass is not a calm market.
+- 30 June 2017 was a calm bull market and the colour is amber, not green. The liquidity z-score was −1.127, under +0.10. Spreads and the trend passed.
+- 14 October 2022 is red because liquidity and the trend fail. The two sourced spread prints pass: 5.15 was tighter than 5.53 three months earlier.
+- The book uses a 10-day limit on a weekly liquidity score. The composite uses 21 days for weekly series. The signal engine follows the book.
+- "13 weeks" means 13 observations.
+- The old gauge fallback treats SPY equal to its average as a pass. The book and this engine treat it as a fail.
+- Gauge scales are not thresholds.
+- `MODEL_BUDGET` max gross of 1.5 is not a paper-book cap. The book caps remain 100% / 50% / 25% and are not applied by this page.
+- Missing data is unknown, matching the book's "no colour, no new buys". It is not rewritten as red.
 
-Signal health is a cross-sectional information coefficient and a sign hit rate on the next 20 trading sessions of each symbol. Sample dates are kept only when every symbol that appears in both dates has at least 20 of its own sessions between them. A gap of exactly 20 sessions is allowed, so the windows share a boundary close and no session return. A 28-calendar-day gap is not used: a holiday can put that span inside 20 sessions. The windows are non-overlapping, not independent. Serial dependence remains. Fewer than 40 windows stays **unknown**. Forty is a heuristic, not a statistical test. Momentum uses the 12–1 value, trend is +1/−1 versus the 200-day average, and the reversion signal is the sign-flipped 5-session z. Live gates still use only the latest window.
+## Historical cases
 
-Unknown does not mean the price feed failed. A degraded score does not block a buy. It keeps the same price check. The half-weight is applied before the three weights are scaled to sum to one, and it only changes the mix when the three signals do not share a status. If momentum, trend, and reversion are all degraded, the scaled mix matches the normal mix. The saved two-year book showed all three as degraded, so labelling that book unknown does not change pass or fail and does not change rank. Position size comes from the risk budget, volatility target, and caps either way. A later book where only one signal has 40 windows and a weak score still takes the half-weight on that signal; insufficient evidence does not. That is the semantic difference. It does not change a regime block, a stale-price block, a drawdown halt, or a cap. Both momentum and trend have to be retired before those checks drop out.
+Fixtures are in `lib/regime/engine/fixtures.json`. Each observation has its series id and observation date. The tests in `lib/regime/engine/engine.test.ts` recompute the z-score, the two spread prints, and the 200-close mean from those rows.
 
-The refresh writes the asset checklist, theme switches, sizes, signal-health scores, and rule version into the same Neon snapshot row. A page that finds no stored checklist says it recomputed the sentences from the saved prices. It does not write on a page view. The research table compares the lagged 200-day and 12–1 rules with a fixed monthly investment of the same cash on the same dates. The lump sum is the same total on the first date only and is not a skill comparison. Ending wealth per unit contributed is not a time-weighted return. The default cost assumption is 10 bps one way on every buy and sell. Idle cash in that comparison earns 4.85% a year, the RBA cash rate target from 4 November 2026, stored as a constant (`CASH_YIELD_BPS`). Tax and franking are not modelled. A page address can still override the rate with `cashBps`. Both are visible and can be changed with `costBps` and `cashBps` on the page address. The point-in-time file is `research/regime-validation/replay-results.json`. It rebuilds prior-day vintages. The scored book is policy `book-limits-2026-11-07`: gross, net, name, theme, and overlap limits bind the carried holdings and any new tranche, a hold is not sold just because its suggestion weight is 0, and one pyramid tranche is allowed per position. The live paper tracker uses a separate AUD book. AUDUSD=X is fetched with the snapshot and means USD per 1 AUD. An older mixed-currency ledger is retained and is not converted. A missing or stale rate blocks a new paper buy and leaves that book unvalued. The research replay still fills the next session. The live book marks the latest fetched close. Post-fill price drift is reported separately from a decision-time order that breaks a cap. The same file keeps the older add-and-hold ledger as a historical diagnostic. That repaired policy is not the historical production journal and it is not a full-strategy guarantee. Credit still needs 252 observations before a z-score. The earlier public-file probe and the unactivated paper log stay in `research/regime-validation/` and `db/regime/002_paper_decisions.sql`. Forty signal windows are not a profitability result, and the 66% aspiration is not a target the study claims to have met. Yahoo adjusted close is requested; a path is called a total return only when that flag is true.
+| Case | Decision | Liquidity | Credit | Trend | Colour |
+| --- | --- | --- | --- | --- | --- |
+| GFC | 2008-10-31 | Pass. Score +3.0000 (raw z about +6.41, capped). Week 2008-10-29. | Fail. 16.17 versus 8.00 on 2008-07-31. | Fail. SPY 69.89 versus a 200-day mean of about 91.52. | Red. Confidence 1. |
+| Covid | 2020-03-23 | Pass. Score +3.0000 (raw z about +4.28, capped). Week 2020-03-18. | Fail. 10.87 versus 3.52 on 2019-12-23. | Fail. SPY 203.91 versus a 200-day mean of about 274.38. | Red. Confidence 1. |
+| Calm bull | 2017-06-30 | Fail. −1.1270. Week 2017-06-28. | Pass. 3.77 versus 3.85 on 2017-03-30. Confidence 0.199783, because the move is small next to the historical variation. | Pass. SPY 209.63 above a mean of about 196.95. | Amber. Confidence 0.199783, the credit signal. |
+| Bear | 2022-10-14 | Fail. −0.6478. Confidence 0.747828, which is the distance from +0.10. Week 2022-10-12. | Pass. 5.15 versus 5.53 on 2022-07-14. Confidence 0.50 because the daily history needed to scale the move was not available. | Fail. SPY 339.55 versus a mean of about 391.30. | Red. Confidence 0.50. |
+| Liquidity line | 2015-10-07 | Pass. z = 0.100355, which is above +0.10 by 0.000355. Confidence is that distance. | Fail on the revised prints for that day. | Fail. | Red, because the other two fail. The liquidity signal itself is the boundary. |
+| Credit line | 1997-06-06 | Unknown. WALCL starts in 2002. | Pass. 2.70 versus 2.70. Confidence 0, because the distance is 0. | Unknown. SPY history used here starts in 2007. | Unknown. One missing signal blocks the colour. |
+| Trend line | 2008-05-06 | Fail on that day's revised score. | Pass. 6.70 versus 7.09. | Pass. SPY 101.427368 versus a mean of 101.422183. Confidence 0.001055. | Amber. The trend confidence is the lowest. |
 
-| Health | Rule |
-| --- | --- |
-| Healthy | IC ≥ 0 and hit rate ≥ 48% |
-| Degraded | IC < 0 or hit rate < 48%, but not both. That signal keeps half of its blend weight and remains a gate. |
-| Retired | IC < 0 and hit rate < 48%. It drops out of the blend and is no longer a confirmation gate. |
-| Unknown | Fewer than 40 non-overlapping windows. Heuristic only. The price checks stay at full rank weight. This is not a failed feed. |
+Separate tests, not historical dates: a liquidity week exactly 10 days old is still a pass and its freshness factor is 0. One day older is unknown. A high-yield gap wider than 10 days around the three-month date is unknown. Fewer than 200 SPY closes is unknown. An empty input list is unknown on every signal, and `pass` is null. One unknown signal keeps the colour unknown even when the other two would have been red. Two hundred identical SPY closes fail, because the close is not strictly above the mean.
 
-If both 12–1 momentum and the 200-day trend are retired, reversion alone cannot confirm a name. The row stays Watch.
+## What could not be sourced
 
-## Themes
+Pulled on 4 Dec 2026:
 
-The Themes panel is a written overlay, not a second opinion model. The list lives in `lib/regime/themes.config.ts` with a version and a change log. A person reviews it once a quarter. The weekly job is not allowed to edit the file or flip a switch.
+- `WALCL`, `WTREGEN`, and `RRPONTSYD` came from `https://fred.stlouisfed.org/graph/fredgraph.csv?id=SERIES`. Those files include 2002 onward (RRP from 2003). Many early RRP rows are blank. The formula skips a week only when no earlier print exists.
+- SPY adjusted closes came from the Yahoo chart, 2007-01-03 through 2025-12-03. The request window ended in December 2025. That covers every trend case above.
+- The live `BAMLH0A0HYM2` graph file contains only 2023-12-05 through 2026-12-03. FRED says that from April 2026 the public series keeps about three years.
+- Older high-yield prints came from `https://github.com/csaladenes/eco-archive/blob/main/BAMLH0A0HYM2.csv` (through 2021-03-19). That file matches Equibles on 2020-01-02 (3.56), 2020-03-23 (10.87), and 2021-03-19 (3.67). Equibles matches the live FRED file on 2024-06-03 (3.17), 2025-12-03 (2.89), and 2026-12-02 (3.48). The 2008 and 2017 prints, and 3.52 on 2019-12-23, are in the archive and not in the live file. Equibles does not publish 2019-12-23.
+- 14 October 2022 and 14 July 2022 were read from `https://equibles.com/economicdata/bamlh0a0hym2/2022-10-14` (5.15) and `.../2022-07-14` (5.53). The days between the archive's end (2021-03-19) and the live file's start (2023-12-05) were not pulled one by one, so the October 2022 credit signal does not have a volatility scale. Its confidence stays at 0.5 for that reason. The pass/fail uses the two sourced prints only.
+- No ALFRED vintage was available from this host (the vintage URL returned no bytes). These cases are revised history.
+- Production Neon was not read and was not written. Until the next refresh, a stored row has no `observations` array, and the page says so.
 
-| Theme | Basket | On when |
-| --- | --- | --- |
-| AI infrastructure | SMH, XLU (power), EQIX, DLR | The AI capex component z-score is strictly higher than the prior print. Missing prints stay off. |
-| Crypto | BTC-USD, ETH-USD, SOL-USD | Bitcoin is above its 200-day average **and** the liquidity z-score is rising. Both are required. |
-| Scarcity | GLD, GOLD.AX, SLV, BTC-USD | The 10-year real yield (`DFII10`) is falling, **or** the trade-weighted dollar (`DTWEXBGS`) is weakening. One true leg is enough. Both unknown stays off. |
+## How to trace a number
 
-An equal print is not a rise. A series older than 10 days is unknown. Bitcoin sits in both the crypto basket and the scarcity basket, and it counts toward both 20% theme caps. A name that is already in the playbook (SMH, XLU, GLD, GOLD.AX) keeps one weight. If today’s lean already includes that group, an off theme does not block it. Bonds such as IEF and VAF.AX are not in a theme. The idea note says “No theme” and does not blame a switch.
+Worked example: the credit value **10.87** on the 23 March 2020 case. The same fields are what the table renders.
 
-Every section of the page reads one published view. The ideas table status and weight are copied from the sizing book after the gates, the crowding scale, and the overlap and theme caps. The page then runs the same invariant checks as `lib/regime/consistency.test.ts` and prints “Consistency check: all N rules pass”, or the rules that failed. Snapshot and fetch clocks use Australia/Melbourne. Exchange and FRED as-of values stay session dates. An unmeasured improvement number says “Not enough history yet”.
+1. The cell is `signal.value` from `creditSignal`. The row also shows threshold **3.52**, rule `<= 3.52`, result **fail**, confidence, source `BAMLH0A0HYM2 2020-03-23, BAMLH0A0HYM2 2019-12-23`, and as-of **2020-03-23**.
+2. Those two dates are the observations that entered the comparison. 10.87 is the print on 2020-03-23. 3.52 is the print on 2019-12-23, which is three calendar months before 2020-03-23. 10.87 is greater than 3.52, so the signal fails.
+3. On a refresh written after this change, the same objects are elements of the Neon row `regime_refresh` where `id = 1`, inside `payload.observations`, with `seriesId` `BAMLH0A0HYM2`. `fetchedAt` on each element is the pull time. There is still one row. There is no new table.
+4. `fetchLiveRefresh` copies them from `fetchFredSeries('BAMLH0A0HYM2')`, which requests `https://api.stlouisfed.org/fred/series/observations?series_id=BAMLH0A0HYM2`. The public series page is `https://fred.stlouisfed.org/series/BAMLH0A0HYM2`.
+5. The live graph no longer returns 23 March 2020. The 10.87 in the fixture was the eco-archive value, and Equibles publishes the same 10.87 for that date. A refresh run today stores only the three years FRED still serves. The pipeline is the same either way: the page does not substitute a sample when the print is absent. It shows unknown.
 
-## Risk size, pyramids, and the dip
+## Operations
 
-Every sized idea uses the same stop: entry minus k times ATR(20). ATR is the simple average of the last 20 true ranges. High and low have to be present. If they are missing, no stop is invented and the weight falls back to the volatility target, with a note.
+The page is owner-only. It is not linked from the public nav. Sign-in, the session cookie, and the cron are unchanged.
 
-Quantity is `(capital × risk%) / (entry − stop)`. Risk percent must sit between 0.5% and 1%. The default is 0.75%. A value outside that range is left unsized. Then the existing caps still bind: 20% of capital in one theme, 25% in the AI/megacap/crypto overlap group, 20% in one ETF or crypto line, 2% in one stock, plus the regime gross and net budget and the crowding scale. Cash is not scaled.
+Do not commit secrets. `FRED_API_KEY`, `REGIME_DATABASE_URL`, `REGIME_PASSWORD_HASH`, `REGIME_SESSION_SECRET`, and `CRON_SECRET` stay in the host environment. The database URL is the pooled Neon string. The app does not run the SQL in `db/regime/`. No migration is required for the observations array.
 
-Pyramiding adds only after the open paper position is up at least 1R from its original entry. A price at or below that entry is a loser: do not add. The original entry and the original R stay when an add is allowed.
+Without `REGIME_DATABASE_URL`, or if Neon cannot be read, the page says so and every signal is unknown. It does not fetch FRED during the page render, and it does not invent a level.
 
-The paper portfolio starts as cash equal to capital (`REGIME_CAPITAL`, default $100,000, or the amount saved by the owner session). The daily refresh marks it. After a 10% drawdown from the peak, no new entries are taken. Adds to winners that are already up 1R can still be considered; a brand-new line is zero. Nothing on the page overrides that halt. With no marks yet, the halt is not invented. The stored share-record marks are the cash and the shares the book holds. They are not given extra interest. Benchmarks and the price-rule comparison credit idle cash at 4.85% a year. Tax and franking are not modelled.
+The daily cron remains `GET /api/regime/refresh` at 13:15 UTC. That job still computes the composite and the paper book. It now also stores the five series above. This change does not trigger that job.
 
-**Buy the dip — confirmed** is a flag, not an order, and the word “confirmed” is used only when that name is actually sized. Otherwise the line reads “Dip spotted — blocked” and names the first failing check. The price pattern is still Risk-On or Transitional, theme on, 10–20% below the 60-day high, and back above the 20-day average. It does not appear in Tightening/Stress or Crisis, and it does not appear while the drawdown halt is active. A Transitional print is still a sit-tight day, so a spotted dip is blocked until the market score is Risk-On and above +0.35.
-
-The daily refresh at 13:15 UTC runs the same consistency rules and stores the result in the `regime_selfcheck` row. A failed check shows a red banner on the page. `GET /api/regime/selfcheck` returns `{ ok, failures, asOf }` and accepts only `Authorization: Bearer CRON_SECRET`. A session or an allowlisted IP does not unlock it. If Neon cannot be read, that route returns HTTP 500 and does not report the check as passed.
-
-## Improvement loop
-
-Each daily refresh logs the theme calls, dip flags, and risk entries, and fills in the forward 5-, 20-, and 60-day return once those bars exist. Outcomes that do not exist yet are omitted.
-
-The journal is version 1 JSON in the single `regime_journal` row: paper portfolio, signal calls, forward outcomes, and weekly notes. It is not encrypted into a public blob. It is reachable only with the Neon connection string, and the page still requires the owner session. The Supabase database is not used. Password login is unchanged.
-
-`vercel.json` also registers a weekly cron, Sunday 22:00 UTC:
-
-`GET /api/regime/improve`
-
-It is denied unless the caller has a regime session, an allowlisted IP, or presents `CRON_SECRET`. Parameter moves are off (`PARAMETER_AUTOTUNE` is false). The job still records a week and can retire a signal that keeps being wrong. It does not change ATR k, risk percent, momentum lookback, or the dip band. A person may turn that check back on for a retune at most once a year, and only on data the last tune did not use. If it is turned on, a parameter moves only when the candidate improves Sharpe, or ties Sharpe and improves Calmar, on at least 2 of the 3 out-of-sample folds. Full-sample return is not a reason to accept. Bounds stay: ATR k 1.5–4 step 0.5, risk percent 0.5–1% step 0.25%, momentum lookback 189–315 step 21, dip floor 5–15% step 5%, dip ceiling 15–30% step 5%, and the floor stays below the ceiling. Risk percent is scored on the unscaled path. The 10% drawdown halt still blocks new entries.
-
-The record panel shows the paper result, the last replay, and the frozen-parameter rule. It does not show a 66% a year target. The judgement on the page is the live paper book against a 60/40 mix after costs, on Sharpe, over five years. That mix is 60% SPY and 40% IEF, put back to those weights once a month, after a 0.10% cost on each buy and each sell. A 60% SPY and 40% cash line is shown separately. Real money waits until 12 months of that live record beats the 60/40.
-
-The owner session can save the starting amount on the page (`POST /api/regime/settings`). A blank old aspiration field is left as stored and is not shown. The cron secret cannot save settings.
-
-## Scheduled refresh
-
-`vercel.json` registers two crons. The daily one is 13:15 UTC:
-
-`GET /api/regime/refresh`
-
-`GET` is the cron. It accepts a regime session, an allowlisted IP, or `CRON_SECRET`. `POST` is the owner **Refresh now** button. The cron secret does not authorize `POST`. The button sends a CSRF token tied to the session cookie, and the route rejects a cross-site origin.
-
-A refresh is saved only in Neon Postgres, in `regime_refresh`, together with the journal and the self-check when the mandatory feeds arrived. The write is one transaction. Attempt metadata goes to `regime_refresh_attempts` without prices, and rows past the newest 45 are deleted in that same transaction. This repo does not create the Neon project and does not put `REGIME_DATABASE_URL` into Vercel. The project `dark-credit-39672712` was provisioned empty. Apply `db/regime/001_durable_state.sql` with the direct connection before expecting a save. Without the variable, or if the tables are missing, or if Neon cannot be read, the page says so and does not fetch providers to fill the screen. Serverless disk and memory are not a snapshot. A file left in `/tmp` from an older deploy is ignored.
-
-The saved record keeps the last attempt time, the last fully successful provider fetch, the last saved snapshot, and each feed’s period, fetch time, and error. Mandatory feeds are the Fed assets, the Treasury account, reverse repo, the 2-year yield, the policy rate, and the high-yield spread. If one of those fails, or is past its stale window, or the 13:15 UTC job is overdue, new buys stay off. Optional feeds can fail and the attempt is marked partial. A full success is every requested feed, saved. Each cron start, end, and failure writes one JSON log line with event `regime_refresh` and no prices or secrets. The weekly review is the Sunday job above.
-
-Hobby Vercel accounts only allow a cron that runs at most once per day. Both of these schedules fit that limit. This repo does not change the Vercel project settings. The owner applies `vercel.json` on the next deploy.
-
-## Verify it is inaccessible when signed out
-
-Against a deployed environment where `REGIME_PASSWORD_HASH` and `REGIME_SESSION_SECRET` are set:
-
-```bash
-# Signed out. Expect a redirect (307) to /private/login?next=%2Fprivate%2Fregime
-# The body must not contain scores.
-curl -sI https://www.passiveblocks.io/private/regime
-
-# API never redirects. Expect 404 Not Found.
-curl -sI https://www.passiveblocks.io/api/regime
-curl -sI https://www.passiveblocks.io/api/regime/refresh
-curl -sI https://www.passiveblocks.io/api/regime/improve
-curl -sI https://www.passiveblocks.io/api/regime/settings
-
-# Wrong or missing cron secret. Expect 404.
-curl -sI -H "Authorization: Bearer wrong" https://www.passiveblocks.io/api/regime/refresh
-curl -sI -H "Authorization: Bearer wrong" https://www.passiveblocks.io/api/regime/improve
-
-# Not in the public index.
-curl -s https://www.passiveblocks.io/robots.txt | grep private
-curl -s https://www.passiveblocks.io/sitemap.xml | grep private || echo "absent from sitemap"
-```
-
-`/os` and `/drafts` are unchanged: they still 404 or redirect to `/login` based on `ALLOWED_IPS` and `OS_ALLOWED_EMAILS`.
-
-Locally, with the dev server:
-
-```bash
-REGIME_PASSWORD='choose-a-long-password' npm run regime:hash-password
-# put the printed hash and a session secret in the environment, then:
-
-REGIME_PASSWORD_HASH='scrypt$16384$8$1$...' \
-REGIME_SESSION_SECRET="$(openssl rand -base64 32)" \
-REGIME_ALLOWED_IPS=203.0.113.8 \
-CRON_SECRET=local-only \
-FRED_API_KEY=... \
-npm run dev
-```
-
-```bash
-curl -sI http://localhost:3000/private/regime
-# 307 to /private/login
-
-curl -sI -H 'x-forwarded-for: 203.0.113.8' http://localhost:3000/private/regime
-# 200
-
-curl -sI http://localhost:3000/api/regime/refresh
-# 404
-
-curl -sI -H 'Authorization: Bearer local-only' http://localhost:3000/api/regime/refresh
-# 200
-
-curl -sI http://localhost:3000/api/regime/improve
-curl -sI http://localhost:3000/api/regime/settings
-# 404
-
-curl -sI -H 'Authorization: Bearer local-only' http://localhost:3000/api/regime/improve
-# 200
-```
-
-The session cookie is `Secure`. `curl` against `http://` may not store it; send the `Cookie` header explicitly when replaying a session. Chrome treats `localhost` as a secure context and will store it.
-
-Without `FRED_API_KEY` the page still renders for an authorised caller and tells them to do nothing / reduce risk. It does not invent market levels.
-
-## Rule summary
-
-Rules version `regime-v2`. Positive z is risk-on. Each component is a trailing z-score, winsorised at ±3. Base weights: liquidity 0.276, policy 0.184, credit 0.230, growth 0.138, positioning 0.092, AI capex and concentration 0.08. Missing components are renormalised. The AI leg is not required for a print.
-
-| Regime | Entry | Vol / max gross / max net |
-| --- | --- | --- |
-| Risk-On Liquidity Expansion | Composite ≥ 0.65 and liquidity z ≥ 0.10. Holds until composite < 0.25 or liquidity z < −0.25. | 12% / 150% / 100% |
-| Transitional | Neither stress nor confirmed risk-on. | 6% / 80% / 50%, and the action is do nothing new |
-| Tightening/Stress | Composite ≤ −0.75. Holds until composite > −0.35. | 4% / 40% / 25% |
-| Crisis | Composite ≤ −1.75, or credit z ≤ −2 with composite ≤ −1.25. | 3% / 20% / 10% |
-
-`|composite| < 0.35` is the no-edge band: do nothing. Stale or missing liquidity, policy, or credit forces the preservation budget (3% vol, 20% gross, 0 net) and the message “Do nothing / reduce risk”, even if the last label was risk-on.
-
-Stale limits: daily series 10 days, weekly series 21 days, monthly CLI and semiconductor production 75 days. A September observation on those monthly series is the month being measured. The component card lists each leg’s period so a blended score is not labelled with only the oldest month. Only stale liquidity, policy, or credit forces the preservation budget.
-
-Positioning is CFTC legacy futures-only non-commercial net / open interest for E-mini S&P (`13874A`), the 10-year note (`043602`), euro FX (`099741`), and WTI (`067651`), sign-flipped so a crowded long is risk-off. If that feed fails, the gap is shown and the weight is redistributed. VIX is not used as a stand-in.
+`/dev/regime-preview` still serves the old fixture board only when the process is not production and `REGIME_FIXTURE_PREVIEW=1`. Otherwise it 404s.

@@ -281,11 +281,12 @@ describe('control room presentation', () => {
     assert.equal(room.chart.points[0].book, 0);
   });
 
-  it('keeps the page off the retired regime view and loads benchmarks directly', () => {
+  it('keeps the page off the retired regime view and renders the signal engine', () => {
     const page = readFileSync('app/private/regime/page.tsx', 'utf8');
     const benchmarks = readFileSync('lib/regime/benchmarks.ts', 'utf8');
-    assert.match(page, /toDruckPanel/);
-    assert.match(page, /loadBenchmarkCloses/);
+    assert.match(page, /evaluateRegime/);
+    assert.equal(page.includes('toDruckPanel'), false);
+    assert.equal(page.includes('loadBenchmarkCloses'), false);
     assert.equal(page.includes('getRegimeDesk'), false);
     assert.equal(page.includes('buildDesk'), false);
     assert.equal(page.includes('evaluateBook'), false);

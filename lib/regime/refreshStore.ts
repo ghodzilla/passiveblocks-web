@@ -1,4 +1,5 @@
 import type { StoredDecision } from './decision';
+import type { Observation } from './engine/types';
 import type { StoredFx } from './fx';
 import type { PriceBook } from './prices';
 import type { RefreshHealth } from './refreshHealth';
@@ -16,4 +17,9 @@ export interface StoredRefresh {
   decision?: StoredDecision | null;
   /** AUDUSD fetched with this snapshot. USD per 1 AUD. Absent on older rows. */
   fx?: StoredFx | null;
+  /**
+   * Raw prints the signal engine reads. Absent on rows written before this field.
+   * No new table. The next refresh fills it from the series that refresh already fetches.
+   */
+  observations?: Observation[];
 }

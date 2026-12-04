@@ -406,7 +406,8 @@ describe('validation artifact', () => {
     assert.equal(page.includes('readFileSync'), false);
     assert.equal(page.includes('validationStudy'), false);
     assert.equal(page.includes('replayResults'), false);
-    assert.match(page, /toDruckPanel/);
+    assert.match(page, /evaluateRegime/);
+    assert.equal(page.includes('toDruckPanel'), false);
     assert.equal(artifacts.includes('prices/book.json'), false);
     assert.equal(config.includes('./research/regime-validation/results.json'), true);
     assert.equal(config.includes('./research/regime-validation/replay-results.json'), true);
