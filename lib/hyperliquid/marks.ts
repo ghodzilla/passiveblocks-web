@@ -293,7 +293,9 @@ export function equitySeries(input: {
       lastMid.set(prices[cursor].market, prices[cursor].mid);
       cursor += 1;
     }
-    const book = lastFill(fills, t) ?? input.start;
+    const booked = lastFill(fills, t);
+    if (booked == null && fills.length) continue;
+    const book = booked ?? input.start;
     let unreal = 0;
     for (const pos of input.positions) {
       const opened = pos.opened ? Date.parse(pos.opened) : Number.NEGATIVE_INFINITY;

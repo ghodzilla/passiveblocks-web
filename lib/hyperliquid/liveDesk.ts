@@ -3,6 +3,103 @@ import type { DeskSnapshot } from '@/lib/hyperliquid/types';
 import { openRegimeSql, storeProblem, type RegimeSql } from '@/lib/regime/db';
 
 const START = 1000;
+const CORE_TAKER_FEE = 0.00045;
+const HOUR_MS = 60 * 60 * 1000;
+const RANK_SHRINK_N = 30;
+
+export const OPEN_POSITIONS_SQL = `SELECT st.name AS strategy, sig.market, sig.side, sh.book, sh.entry_px,
+            sig.stop_px, sig.target_px,
+            (
+              SELECT pl.size FROM hl.hl_trade_plan pl
+              WHERE pl.signal_id = sh.signal_id
+              ORDER BY pl.id DESC
+              LIMIT 1
+            ) AS size,
+            sh.fees, sh.funding, sig.ts AS opened
+     FROM hl.hl_shadow_trade sh
+     JOIN hl.hl_signal sig ON sig.id = sh.signal_id
+     JOIN hl.hl_strategy st ON st.id = sig.strategy_id
+     WHERE sh.exit_px IS NULL AND sh.book = 'gated'
+     ORDER BY sh.id`;
+
+export const EQUITY_SERIES_SQL = `WITH ticks AS (
+       SELECT id, ts, shadow_equity,
+              date_trunc('hour', ts AT TIME ZONE 'UTC') AS bucket
+       FROM hl.hl_equity
+     ),
+     hourly AS (
+       SELECT DISTINCT ON (bucket) id, ts, shadow_equity
+       FROM ticks
+       ORDER BY bucket, ts DESC, id DESC
+     ),
+     first_tick AS (
+       SELECT id, ts, shadow_equity
+       FROM ticks
+       ORDER BY ts ASC, id ASC
+       LIMIT 1
+     )
+     SELECT shadow_equity, ts
+     FROM (
+       SELECT id, ts, shadow_equity FROM hourly
+       UNION
+       SELECT id, ts, shadow_equity FROM first_tick
+     ) series
+     ORDER BY ts ASC, id ASC`;
+
+export type EquityTick = { t: string | null; equity: number };
+
+export function downsampleEquityHourly(rows: EquityTick[]): EquityTick[] {
+  const parsed = rows
+    .map((row) => ({ equity: row.equity, at: row.t ? Date.parse(row.t) : Number.NaN }))
+    .filter((row) => Number.isFinite(row.at))
+    .sort((a, b) => a.at - b.at);
+  if (!parsed.length) return [];
+  const buckets = new Map<number, EquityTick>();
+  for (const row of parsed) {
+    buckets.set(Math.floor(row.at / HOUR_MS), { t: new Date(row.at).toISOString(), equity: row.equity });
+  }
+  const hourly = Array.from(buckets.values());
+  const series: EquityTick[] = [];
+  const first = { t: new Date(parsed[0].at).toISOString(), equity: parsed[0].equity };
+  if (hourly[0]?.t !== first.t) series.push(first);
+  series.push(...hourly);
+  const last = parsed[parsed.length - 1];
+  const tail = { t: new Date(last.at).toISOString(), equity: last.equity };
+  if (series[series.length - 1]?.t !== tail.t) series.push(tail);
+  return series;
+}
+
+export function gatedPnl(
+  side: string,
+  entry: number,
+  exit: number,
+  size: number,
+  fees: number,
+  funding: number,
+): number {
+  if (side !== 'long' && side !== 'short') return 0;
+  if (!(entry > 0) || !(size > 0) || !(exit > 0)) return 0;
+  const sign = side === 'long' ? 1 : -1;
+  return sign * (exit - entry) * size - fees - funding;
+}
+
+export function coinSize(entry: number, planSize: number, fees: number): number {
+  if (planSize > 0) return planSize;
+  if (entry > 0 && fees > 0 && CORE_TAKER_FEE > 0) return fees / CORE_TAKER_FEE / entry;
+  return 0;
+}
+
+export function dailyChangePct(equity: number, bookAtMidnight: number | null): number {
+  const base = bookAtMidnight ?? equity;
+  if (!(base > 0) || !Number.isFinite(equity)) return 0;
+  return (equity - base) / base;
+}
+
+export function shrunkEdge(mean: number, n: number, std: number): { edge: number; lcb: number } {
+  if (!(n > 0) || !Number.isFinite(mean) || !Number.isFinite(std) || std < 0) return { edge: 0, lcb: 0 };
+  const edge = (mean * n) / (n + RANK_SHRINK_N);
+  return { edge, lcb: edge - std / Math.sqrt(n) };
+}
 
 export type LiveRows = {
   equityCount: number;
@@ -204,9 +301,7 @@ async function readRows(db: RegimeSql, equityCount: number): Promise<LiveRows> {
   const latest = await db.query<{ shadow_equity: unknown; ts: unknown }>(
     'SELECT shadow_equity, ts FROM hl.hl_equity ORDER BY id DESC LIMIT 1',
   );
-  const curve = await db.query<{ shadow_equity: unknown; ts: unknown }>(
-    'SELECT shadow_equity, ts FROM hl.hl_equity ORDER BY id DESC LIMIT 300',
-  );
+  const curve = await db.query<{ shadow_equity: unknown; ts: unknown }>(EQUITY_SERIES_SQL);
   const beat = await db.query<{ version: string; network: string; ts: unknown; ws_ages: unknown }>(
     'SELECT version, network, ts, ws_ages FROM hl.hl_heartbeat ORDER BY id DESC LIMIT 1',
   );
@@ -220,9 +315,11 @@ async function readRows(db: RegimeSql, equityCount: number): Promise<LiveRows> {
     weight: unknown;
     n: unknown;
     mean_r: unknown;
+    std_r: unknown;
   }>(
     `SELECT st.name, st.asset_class, st.status, st.weight,
-            COUNT(sh.id)::int AS n, AVG(sh.realised_r) AS mean_r
+            COUNT(sh.realised_r)::int AS n, AVG(sh.realised_r) AS mean_r,
+            STDDEV_SAMP(sh.realised_r) AS std_r
      FROM hl.hl_strategy st
      LEFT JOIN hl.hl_signal sig ON sig.strategy_id = st.id
      LEFT JOIN hl.hl_shadow_trade sh ON sh.signal_id = sig.id AND sh.book = 'gated'
@@ -260,18 +357,10 @@ async function readRows(db: RegimeSql, equityCount: number): Promise<LiveRows> {
     stop_px: unknown;
     target_px: unknown;
     size: unknown;
+    fees: unknown;
     funding: unknown;
     opened: unknown;
-  }>(
-    `SELECT st.name AS strategy, sig.market, sig.side, sh.book, sh.entry_px,
-            sig.stop_px, sig.target_px, pl.size, sh.funding, sig.ts AS opened
-     FROM hl.hl_shadow_trade sh
-     JOIN hl.hl_signal sig ON sig.id = sh.signal_id
-     JOIN hl.hl_strategy st ON st.id = sig.strategy_id
-     LEFT JOIN hl.hl_trade_plan pl ON pl.signal_id = sig.id
-     WHERE sh.exit_px IS NULL
-     ORDER BY sh.id DESC LIMIT 20`,
-  );
+  }>(OPEN_POSITIONS_SQL);
   const plans = await db.query<{
     id: unknown;
     strategy: string;
@@ -290,7 +379,7 @@ async function readRows(db: RegimeSql, equityCount: number): Promise<LiveRows> {
      JOIN hl.hl_strategy st ON st.id = sig.strategy_id
      LEFT JOIN hl.hl_gate_decision g ON g.id = pl.gate_decision_id
      LEFT JOIN hl.hl_close_event c ON c.plan_id = pl.id
-     ORDER BY pl.id DESC LIMIT 20`,
+     ORDER BY pl.id DESC`,
   );
   const events = await db.query<{ kind: string; ts: unknown; severity: string; detail: string }>(
     'SELECT kind, ts, severity, detail FROM hl.hl_risk_event ORDER BY id DESC LIMIT 20',
@@ -316,6 +405,39 @@ async function readRows(db: RegimeSql, equityCount: number): Promise<LiveRows> {
   const closes = await db.query<{ outcome: string; n: unknown }>(
     'SELECT outcome, COUNT(*)::int AS n FROM hl.hl_close_event GROUP BY outcome',
   );
+  const closed = await db.query<{
+    strategy: string;
+    side: string;
+    entry_px: unknown;
+    exit_px: unknown;
+    fees: unknown;
+    funding: unknown;
+    size: unknown;
+  }>(
+    `SELECT st.name AS strategy, sig.side, sh.entry_px, sh.exit_px, sh.fees, sh.funding,
+            (
+              SELECT pl.size FROM hl.hl_trade_plan pl
+              WHERE pl.signal_id = sh.signal_id
+              ORDER BY pl.id DESC
+              LIMIT 1
+            ) AS size
+     FROM hl.hl_shadow_trade sh
+     JOIN hl.hl_signal sig ON sig.id = sh.signal_id
+     JOIN hl.hl_strategy st ON st.id = sig.strategy_id
+     WHERE sh.book = 'gated' AND sh.exit_px IS NOT NULL`,
+  );
+  const pnlByStrategy = new Map<string, number>();
+  for (const row of closed) {
+    const pnl = gatedPnl(
+      row.side,
+      num(row.entry_px),
+      num(row.exit_px),
+      num(row.size),
+      num(row.fees),
+      num(row.funding),
+    );
+    pnlByStrategy.set(row.strategy, (pnlByStrategy.get(row.strategy) ?? 0) + pnl);
+  }
   const peak = await db.query<{ peak: unknown }>('SELECT MAX(shadow_equity) AS peak FROM hl.hl_equity');
   const equity = num(latest[0]?.shadow_equity, START);
   const high = num(peak[0]?.peak, equity);
@@ -328,14 +450,15 @@ async function readRows(db: RegimeSql, equityCount: number): Promise<LiveRows> {
     [midnight],
   );
   const firstEquity = await db.query<{ ts: unknown }>('SELECT ts FROM hl.hl_equity ORDER BY id ASC LIMIT 1');
+  const bookAtMidnight = priorBook[0] ? num(priorBook[0].shadow_equity, START) : null;
   return {
     ...EMPTY,
     equityCount,
     latestEquity: equity,
     latestEquityAt: stamp(latest[0]?.ts),
-    equityCurve: curve
-      .map((row) => ({ t: stamp(row.ts), equity: num(row.shadow_equity) }))
-      .reverse(),
+    equityCurve: downsampleEquityHourly(
+      curve.map((row) => ({ t: stamp(row.ts), equity: num(row.shadow_equity) })),
+    ),
     heartbeatAt: stamp(beat[0]?.ts),
     version: beat[0]?.version || EMPTY.version,
     network: beat[0]?.network || EMPTY.network,
@@ -343,19 +466,23 @@ async function readRows(db: RegimeSql, equityCount: number): Promise<LiveRows> {
     halt: Boolean(control[0]?.halt),
     drain: Boolean(control[0]?.drain),
     pause: Boolean(control[0]?.pause_new_entries),
-    strategies: strategies.map((row) => ({
-      name: row.name,
-      asset_class: row.asset_class,
-      status: row.status,
-      weight: num(row.weight),
-      n: num(row.n),
-      mean_r: num(row.mean_r),
-      shrunk_edge: 0,
-      lcb: 0,
-      calibration_slope: null,
-      win_rate: null,
-      pnl_usdc: 0,
-    })),
+    strategies: strategies.map((row) => {
+      const sample = num(row.n);
+      const ranked = shrunkEdge(num(row.mean_r), sample, num(row.std_r));
+      return {
+        name: row.name,
+        asset_class: row.asset_class,
+        status: row.status,
+        weight: num(row.weight),
+        n: sample,
+        mean_r: num(row.mean_r),
+        shrunk_edge: ranked.edge,
+        lcb: ranked.lcb,
+        calibration_slope: null,
+        win_rate: null,
+        pnl_usdc: pnlByStrategy.get(row.name) ?? 0,
+      };
+    }),
     eligible: markets.map((row) => row.market),
     signals: signals.map((row) => ({
       strategy: row.strategy,
@@ -399,9 +526,9 @@ async function readRows(db: RegimeSql, equityCount: number): Promise<LiveRows> {
     grossLeverage: risk.gross,
     clusterRisk: risk.clusters,
     totalRisk: risk.total,
-    dailyPnl: 0,
+    dailyPnl: dailyChangePct(equity, bookAtMidnight),
     prices,
-    bookAtMidnight: priorBook[0] ? num(priorBook[0].shadow_equity, START) : null,
+    bookAtMidnight,
     startedAt: stamp(firstEquity[0]?.ts),
   };
 }
@@ -429,11 +556,12 @@ function position(row: {
   stop_px: unknown;
   target_px: unknown;
   size: unknown;
+  fees: unknown;
   funding: unknown;
   opened: unknown;
 }): DeskSnapshot['positions'][number] {
   const entry = num(row.entry_px);
-  const size = num(row.size);
+  const size = coinSize(entry, num(row.size), num(row.fees));
   const notional = Math.abs(entry * size);
   return {
     strategy: row.strategy,

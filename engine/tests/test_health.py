@@ -16,12 +16,18 @@ FIXTURES = Path(__file__).resolve().parents[1] / "fixtures" / "mainnet"
 def test_a_clean_replay_has_no_escapes(tmp_path: Path) -> None:
     db = tmp_path / "clean.sqlite3"
     run_once_replay(FIXTURES, db, seed=1)
-    health = get_desk_health(Store(db))
+    store = Store(db)
+    health = get_desk_health(store)
     assert health["signal_escapes"] == 0
     assert health["false_closes"] == 0
     assert float(health["routing_accuracy"]) == 1.0
-    assert health["equity_usdc"] != 1000
-    rows = Store(db).read("select count(*) as n from hl_desk_health")
+    closed_ungated = store.read(
+        "select count(*) as n from hl_shadow_trade "
+        "where book = 'ungated' and exit_px is not null"
+    )
+    assert int(closed_ungated[0]["n"]) >= 1
+    assert float(health["equity_usdc"]) == 1000.0
+    rows = store.read("select count(*) as n from hl_desk_health")
     assert rows[0]["n"] == 1
 
 
