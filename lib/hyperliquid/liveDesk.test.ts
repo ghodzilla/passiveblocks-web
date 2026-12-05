@@ -78,6 +78,36 @@ test('the equity series is the full book in hourly buckets from the first tick',
   assert.ok(!series.some((point, index) => index > 0 && point.t === null));
 });
 
+test('a pruned mid tape does not cut equity that starts before it', () => {
+  const firstEquity = '2026-11-28T10:31:00.000Z';
+  const sameHour = '2026-11-28T10:50:00.000Z';
+  const nextDay = '2026-11-29T10:31:00.000Z';
+  const midStart = Date.parse('2026-11-30T19:59:00.000Z');
+  const prices = Array.from({ length: 200 }, (_, index) => ({
+    market: 'BTC',
+    at: new Date(midStart + index * 60 * 60 * 1000).toISOString(),
+    mid: 90,
+  }));
+  const series = equitySeries({
+    start: 1000,
+    fills: [
+      { t: firstEquity, equity: 1000 },
+      { t: sameHour, equity: 1000 },
+      { t: nextDay, equity: 1000 },
+    ],
+    positions: [{ market: 'BTC', side: 'short', entry: 100, size: 1, opened: firstEquity }],
+    prices,
+  });
+  assert.equal(series.points[0].t, Date.parse(firstEquity));
+  assert.equal(series.points[0].equity, 1000);
+  const before = series.points.filter((point) => point.t < midStart);
+  assert.ok(before.length >= 2);
+  assert.ok(before.every((point) => point.equity === 1000));
+  const marked = series.points.find((point) => point.t === midStart);
+  assert.ok(marked);
+  assert.equal(marked.equity, 1010);
+});
+
 test('the chart does not draw the 1000 start across the gap before the first stored tick', () => {
   const cliff = equitySeries({
     start: 1000,
