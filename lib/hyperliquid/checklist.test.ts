@@ -192,7 +192,9 @@ test('a fresh mark shows since-start equity when today has no midnight price', (
   assert.match(view.rows.find((row) => row.key === 'pnl')?.body ?? '', /partial/i);
   assert.doesNotMatch(view.headline.body, /stale/i);
   assert.doesNotMatch(view.rows.find((row) => row.key === 'pnl')?.body ?? '', /stale/i);
-  assert.equal(view.board.points.length, 1);
+  assert.equal(view.board.points[0].t, Date.parse('2026-11-28T13:00:00Z'));
+  assert.equal(view.board.points[0].equity, 1000);
+  assert.equal(view.board.points.at(-1)?.equity, 2000);
 });
 
 test('a stale mid stays delayed and is not used as the headline mark', () => {
@@ -222,9 +224,12 @@ test('the equity line uses real tape points and does not invent a longer curve',
       { market: 'BTC', at: '2026-11-30T18:30:00Z', mid: 99 },
     ],
   });
-  assert.equal(short.points.length, 2);
-  assert.equal(short.points[0].equity, 1000);
-  assert.equal(short.points[1].equity, 1001);
+  assert.deepEqual(short.points.map((point) => point.t), [
+    Date.parse('2026-11-30T12:00:00Z'),
+    Date.parse('2026-11-30T18:00:00Z'),
+    Date.parse('2026-11-30T18:30:00Z'),
+  ]);
+  assert.deepEqual(short.points.map((point) => point.equity), [1000, 1000, 1001]);
   assert.equal(short.historySince, Date.parse('2026-11-30T18:00:00Z'));
   const fillsOnly = equitySeries({
     start: 1000,
@@ -234,6 +239,35 @@ test('the equity line uses real tape points and does not invent a longer curve',
   });
   assert.deepEqual(fillsOnly.points.map((point) => point.equity), [1000, 1004]);
   assert.equal(fillsOnly.historySince, null);
+});
+
+test('equity starting before the first mid stays on the chart', () => {
+  const firstEquity = '2026-11-28T10:31:00Z';
+  const nextEquity = '2026-11-29T10:31:00Z';
+  const firstMid = '2026-11-30T19:59:00Z';
+  const laterMid = '2026-12-01T07:59:00Z';
+  const view = checklistView(desk({
+    started_at: firstEquity,
+    equity_curve: [
+      { t: firstEquity, equity: 1000 },
+      { t: nextEquity, equity: 1000 },
+    ],
+    prices: [
+      { market: 'BTC', at: firstMid, mid: 90000 },
+      { market: 'BTC', at: laterMid, mid: 89000 },
+    ],
+    positions: [trade('BTC', 91000, 93000)],
+  }), new Date('2026-12-01T08:00:00Z'));
+  assert.equal(view.board.points[0].t, Date.parse(firstEquity));
+  assert.equal(view.board.points[0].equity, 1000);
+  assert.equal(view.board.points[1].t, Date.parse(nextEquity));
+  assert.equal(view.board.points[1].equity, 1000);
+  const opened = view.board.points.find((point) => point.t === Date.parse(firstMid));
+  assert.ok(opened);
+  assert.equal(opened.equity, 2000);
+  const later = view.board.points.find((point) => point.t === Date.parse(laterMid));
+  assert.ok(later);
+  assert.equal(later.equity, 3000);
 });
 
 test('plain words replace the engine codes', () => {

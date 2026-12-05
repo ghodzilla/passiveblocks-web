@@ -277,13 +277,9 @@ export function equitySeries(input: {
   if (!prices.length) {
     return { points: fills.map((row) => ({ t: row.at, equity: row.equity })), historySince: null };
   }
-  const first = prices[0].at;
-  const last = prices[prices.length - 1].at;
   const times = new Set<number>();
+  for (const fill of fills) times.add(fill.at);
   for (const price of prices) times.add(price.at);
-  for (const fill of fills) {
-    if (fill.at >= first && fill.at <= last) times.add(fill.at);
-  }
   const ordered = Array.from(times).sort((a, b) => a - b);
   const lastMid = new Map<string, number>();
   let cursor = 0;
@@ -306,9 +302,11 @@ export function equitySeries(input: {
     }
     points.push({ t, equity: book + unreal });
   }
+  const firstMid = prices[0].at;
+  const lastMidAt = prices[prices.length - 1].at;
   return {
     points: thinHours(points),
-    historySince: last - first < DAY_MS - SPAN_SLACK_MS ? first : null,
+    historySince: lastMidAt - firstMid < DAY_MS - SPAN_SLACK_MS ? firstMid : null,
   };
 }
 
@@ -325,5 +323,8 @@ function thinHours(points: { t: number; equity: number }[]): { t: number; equity
   if (points.length <= 180) return points;
   const buckets = new Map<number, { t: number; equity: number }>();
   for (const point of points) buckets.set(Math.floor(point.t / (60 * 60 * 1000)), point);
-  return Array.from(buckets.values());
+  const thinned = Array.from(buckets.values());
+  const first = points[0];
+  if (first && thinned[0] && thinned[0].t !== first.t) thinned.unshift(first);
+  return thinned;
 }
