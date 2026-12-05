@@ -29,7 +29,7 @@ export async function loadIdeas(): Promise<IdeasLoad> {
   }
   try {
     const sql = await openRegimeSql();
-    if (!sql) return { status: 'ok', source: 'example', payload: examplePayload(), storedAsOf: null };
+    if (!sql) return { status: 'problem', problem: 'outage' };
     const rows = await sql.query<{ as_of: Date | string; payload: unknown }>(
       'select as_of, payload from ideas_snapshot order by as_of desc, id desc limit 1',
     );

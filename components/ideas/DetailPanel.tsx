@@ -5,15 +5,16 @@ import type { Idea, Verdict } from '@/lib/ideas/types';
 import {
   EM,
   assumptionsText,
+  divergenceFlagged,
   gapPct,
   gapWords,
   httpUrl,
   millionsText,
   moneyText,
-  pctText,
   shortDate,
+  signedPct,
 } from '@/lib/ideas/format';
-import { MarginLines, RangeTrack, ValueGauge, YearBars } from './charts';
+import { MarginLines, PctFigure, RangeTrack, ValueGauge, YearBars } from './charts';
 
 const VERDICT_CLASS: Record<Verdict, string> = {
   Under: 'border-[#7dcea0]/30 bg-[#7dcea0]/10 text-[#8fd4a8]',
@@ -41,6 +42,10 @@ export function DetailPanel({ idea, onClose }: { idea: Idea; onClose: () => void
   const news = idea.news ?? [];
   const quotes = idea.quotes ?? [];
   const sources = validation?.sources ?? [];
+  const listed = (value: number | null | undefined) => moneyText(value, market, idea.price_currency);
+  const reported = financials?.reported_currency ?? idea.price_currency;
+  const model = valuation?.model_confidence ?? null;
+  const publishedGap = validation?.divergence_pct ?? null;
 
   return (
     <div className="border-b border-white/[0.08] bg-[#0c0d14] px-4 py-4 text-[#c5cdd8]">
@@ -53,6 +58,20 @@ export function DetailPanel({ idea, onClose }: { idea: Idea; onClose: () => void
           <p className="mt-1 text-[13px]">
             Macro fit {idea.macro_fit ?? EM}
             {idea.conviction == null ? null : <span className="ml-3 tabular-nums">Conviction {Math.round(idea.conviction)}</span>}
+            {model ? (
+              <span className={`ml-3 inline-flex rounded-full border px-2 py-0.5 text-[11px] font-medium leading-4 ${
+                model.toLowerCase() === 'high'
+                  ? 'border-[#7dcea0]/30 bg-[#7dcea0]/10 text-[#8fd4a8]'
+                  : model.toLowerCase() === 'medium'
+                    ? 'border-[#e4c27a]/30 bg-[#e4c27a]/10 text-[#e4c27a]'
+                    : model.toLowerCase() === 'low'
+                      ? 'border-[#f0a3a8]/30 bg-[#f0a3a8]/10 text-[#f0a3a8]'
+                      : 'border-white/10 bg-white/[0.04] text-[#b7c0ce]'
+              }`}
+              >
+                Model {model}
+              </span>
+            ) : null}
           </p>
         </div>
         <button
@@ -76,16 +95,16 @@ export function DetailPanel({ idea, onClose }: { idea: Idea; onClose: () => void
             <div className="space-y-4">
               <div>
                 <p className="mb-1 text-[12px] text-[#b7c0ce]">Revenue</p>
-                <YearBars years={financials.years} values={financials.revenue} market={market} />
+                <YearBars years={financials.years} values={financials.revenue} market={market} currency={reported} />
               </div>
               <div>
                 <p className="mb-1 text-[12px] text-[#b7c0ce]">Margins</p>
                 <MarginLines financials={financials} />
               </div>
               <ul className="grid grid-cols-3 gap-2 text-[13px]">
-                <li>Debt <span className="mt-0.5 block tabular-nums text-[#f4f6fb]">{millionsText(financials.debt, market)}</span></li>
-                <li>Net cash <span className="mt-0.5 block tabular-nums text-[#f4f6fb]">{millionsText(financials.net_cash, market)}</span></li>
-                <li>Growth <span className="mt-0.5 block tabular-nums text-[#f4f6fb]">{pctText(financials.growth_yoy)}</span></li>
+                <li>Debt <span className="mt-0.5 block text-[#f4f6fb]">{millionsText(financials.debt, market, reported)}</span></li>
+                <li>Net cash <span className="mt-0.5 block text-[#f4f6fb]">{millionsText(financials.net_cash, market, reported)}</span></li>
+                <li>Growth <span className="mt-0.5 block text-[#f4f6fb]"><PctFigure value={financials.growth_yoy} /></span></li>
               </ul>
             </div>
           ) : <p className="text-sm">{EM}</p>}
@@ -125,8 +144,7 @@ export function DetailPanel({ idea, onClose }: { idea: Idea; onClose: () => void
           <ValueGauge
             price={idea.price}
             intrinsic={valuation?.intrinsic_value ?? null}
-            market={market}
-            money={moneyText}
+            money={listed}
           />
           <p className="mt-3 text-sm leading-6">{assumptionsText(valuation, market)}</p>
           <p className="mt-2 text-sm leading-6 text-[#f4f6fb]">{valuation?.reason ?? EM}</p>
@@ -139,16 +157,24 @@ export function DetailPanel({ idea, onClose }: { idea: Idea; onClose: () => void
             median={validation?.median ?? null}
             mine={valuation?.intrinsic_value ?? null}
             price={idea.price}
-            market={market}
-            money={moneyText}
+            money={listed}
           />
           <p className="mt-3 text-sm">
-            {validation?.divergence_flag == null
-              ? EM
-              : validation.divergence_flag
-                ? 'Marked as diverging.'
-                : 'Not marked as diverging.'}
+            {publishedGap == null
+              ? null
+              : (
+                <span className={divergenceFlagged(publishedGap) ? 'text-[#f0a3a8]' : undefined}>
+                  Published-value gap {signedPct(publishedGap)}
+                  {divergenceFlagged(publishedGap) ? '. Absolute gap is above 20%.' : '.'}
+                </span>
+              )}
+            {publishedGap == null && validation?.divergence_flag == null ? EM : null}
           </p>
+          {validation?.divergence_flag == null ? null : (
+            <p className="mt-1 text-sm">
+              {validation.divergence_flag ? 'Marked as diverging.' : 'Not marked as diverging.'}
+            </p>
+          )}
           {sources.length === 0 ? <p className="mt-2 text-sm">{EM}</p> : (
             <ul className="mt-3 space-y-2 text-[13px] leading-5">
               {sources.map((source, index) => {
@@ -157,7 +183,7 @@ export function DetailPanel({ idea, onClose }: { idea: Idea; onClose: () => void
                   <li key={`${source.name ?? 'source'}-${index}`}>
                     <span className="text-[#f4f6fb]">{source.name ?? EM}</span>
                     {' '}
-                    <span className="tabular-nums">{moneyText(source.value, market)}</span>
+                    <span className="tabular-nums">{listed(source.value)}</span>
                     {source.method ? <span> · {source.method}</span> : null}
                     {source.date ? <span> · {shortDate(source.date)}</span> : null}
                     {href ? (

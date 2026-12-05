@@ -33,7 +33,7 @@ Money is in major units (dollars), not cents. US names are USD. ASX names are AU
 
 `revenue`, `debt`, and `net_cash` are **millions** of that currency.
 
-Dates are ISO-8601. `meta.as_of` may include a time and offset. Other dates are calendar dates (`YYYY-MM-DD`).
+Dates are ISO-8601. A value that is only `YYYY-MM-DD` is printed as that calendar date, with no timezone shift. A timestamp is shown in Australia/Melbourne. `meta.as_of` may be either form. Other dates are calendar dates.
 
 Any field may be null, including nested fields and entries inside arrays. The page renders null as `—`. Unknown enum strings become null. Numeric strings are not coerced.
 
@@ -46,8 +46,8 @@ Any field may be null, including nested fields and entries inside arrays. The pa
 | `confidence` | number or null | 0–100. The confidence dial. |
 | `checks` | array or null | Dial for each item. The book uses three. |
 | `checks[].name` | string or null | Dial label. |
-| `checks[].score` | number or null | 0–100. |
-| `checks[].note` | string or null | One short sentence under the dial. |
+| `checks[].score` | number or null | 0–100. When this is null and `note` starts with `Pass` or `Fail`, the dial shows that word. The page does not invent a score. |
+| `checks[].note` | string or null | The reading under the dial. |
 | `weekly_reading` | string or null | The paragraph under the summary. |
 | `theme_scores` | object or null | Scores for `AI`, `Growth`, `Credit`, and `Policy`. Each is 0–100 or null. These are not weights. |
 | `book_split` | object or null | Percent of the book in each action. Keys are `Buy now`, `Buy on dip`, and `Watch`. When all three are numbers, the summary cards use them. Otherwise the page sums idea weights. |
@@ -63,6 +63,7 @@ Any field may be null, including nested fields and entries inside arrays. The pa
 | `action` | `Buy now`, `Buy on dip`, `Watch`, or null | |
 | `weight` | number or null | Percent of the book. |
 | `price` | number or null | Listing currency per share. |
+| `price_currency` | string or null | ISO code for the price and the per-share estimates. When null, US is USD and ASX is AUD. |
 | `sparkline` | array of numbers or null | Closing prices, oldest first, about one year. The chart draws at most the last 366 points. |
 | `conviction` | number or null | 0–100. |
 | `macro_fit` | string or null | Short phrase for the column. |
@@ -79,13 +80,14 @@ Any field may be null, including nested fields and entries inside arrays. The pa
 | field | unit |
 | --- | --- |
 | `revenue` | Millions of listing currency, oldest year first. |
-| `gross_margin` | Percent. Same order as `years`. |
+| `gross_margin` | Percent. Same order as `years`. Margins past 999% in either direction are shown as `>999%` or `<−999%`, with the exact figure on hover. Operating and free-cash-flow margins use the same cap. |
 | `op_margin` | Percent. Operating margin. |
 | `fcf_margin` | Percent. Free-cash-flow margin. |
 | `debt` | Millions of listing currency. |
 | `net_cash` | Millions of listing currency. Positive means cash above debt. The page does not recompute it. |
-| `growth_yoy` | Percent, year on year. |
+| `growth_yoy` | Percent, year on year. A figure past 999% is shown as `>999%` or `<−999%`, with the exact figure on hover. |
 | `years` | Labels for the arrays, oldest first. |
+| `reported_currency` | ISO code when the statements are not in the listing currency. Revenue, debt, and net cash use it. |
 
 ### `valuation`
 
@@ -101,6 +103,9 @@ Any field may be null, including nested fields and entries inside arrays. The pa
 | `margin_trend` | Short phrase, for example "rising" or "flat". |
 | `verdict` | `Under`, `Fair`, `Over`, `Mixed`, or `Not enough data`. |
 | `reason` | One or two sentences. |
+| `model_confidence` | Short label. Usual words are `High`, `Medium`, and `Low`. Any other short label, such as `OK` or `n/a`, is kept and shown as written. |
+| `beta` | Equity beta used in the discount rate. Unitless. |
+| `rf_pct` | Risk-free rate, percent a year. `rf` is accepted as the same field when `rf_pct` is absent. |
 
 Gap in the table is `(intrinsic_value - price) / price`, in percent. Positive means the price is below the estimate.
 
@@ -113,6 +118,7 @@ Gap in the table is `(intrinsic_value - price) / price`, in percent. Positive me
 | `range_max` | Listing currency per share. High end of the published range. |
 | `median` | Listing currency per share. |
 | `divergence_flag` | Boolean. The author's flag. The page does not compute it. |
+| `divergence_pct` | Percent gap versus the published value. The page marks an absolute gap above 20. It does not compute the number. |
 
 ## Saving a row
 

@@ -27,7 +27,7 @@ export function SourcesList({ ideas }: { ideas: Idea[] | null }) {
             <tbody>
               {lines.map((line) => {
                 const href = httpUrl(line.url);
-                const detail = line.kind === 'Validation' ? moneyText(line.value, line.market) : (line.detail ?? EM);
+                const detail = line.kind === 'Validation' ? moneyText(line.value, line.market, line.currency) : (line.detail ?? EM);
                 return (
                   <tr key={line.key} className="border-b border-white/[0.08] align-top hover:bg-white/[0.03]">
                     <td className="whitespace-nowrap px-3 py-2 font-medium text-[#f4f6fb]">{line.ticker ?? EM}</td>

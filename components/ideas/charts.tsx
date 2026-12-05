@@ -1,9 +1,10 @@
 'use client';
 
-import type { Idea, IdeasFinancials, Market } from '@/lib/ideas/types';
-import { EM, finite, millionsText, pctText } from '@/lib/ideas/format';
+import type { IdeasFinancials, Market } from '@/lib/ideas/types';
+import { EM, PCT_CAP, displayPct, finite, millionsText, pctText, type CheckReading } from '@/lib/ideas/format';
 import type { ThemeWeight } from '@/lib/ideas/summary';
 import { treemap } from '@/lib/ideas/treemap';
+import { weightTiles } from '@/lib/ideas/view';
 import styles from './ideas.module.css';
 
 const THEME_COLOR: Record<string, string> = {
@@ -24,30 +25,41 @@ export function Dial({
   note,
   color,
   delay,
+  reading,
 }: {
   label: string;
   value: number | null;
   note?: string | null;
   color: string;
   delay: number;
+  /** Used only when there is no 0–100 score. */
+  reading?: CheckReading | null;
 }) {
   const radius = 36;
   const circumference = 2 * Math.PI * radius;
-  const clamped = finite(value) ? Math.max(0, Math.min(100, value)) : 0;
+  const scored = finite(value);
+  const state = scored ? null : reading ?? null;
+  const ring = state === 'pass' ? '#7dcea0' : state === 'fail' ? '#f0a3a8' : color;
+  const clamped = scored ? Math.max(0, Math.min(100, value)) : state ? 100 : 0;
   const target = circumference * (1 - clamped / 100);
-  const described = finite(value) ? `${label} ${Math.round(value)} out of 100` : `${label} missing`;
+  const word = state === 'pass' ? 'Pass' : state === 'fail' ? 'Fail' : null;
+  const described = scored
+    ? `${label} ${Math.round(value)} out of 100`
+    : word
+      ? `${label} ${word}${note ? `. ${note}` : ''}`
+      : `${label} missing`;
   return (
     <figure className="flex flex-col items-center text-center" style={{ animationDelay: `${delay}ms` }}>
       <div className="relative h-24 w-24" role="img" aria-label={described}>
         <svg viewBox="0 0 100 100" className="h-24 w-24" aria-hidden>
           <circle cx="50" cy="50" r={radius} fill="none" stroke="rgba(255,255,255,0.1)" strokeWidth="6" />
-          {finite(value) ? (
+          {scored || state ? (
             <circle
               cx="50"
               cy="50"
               r={radius}
               fill="none"
-              stroke={color}
+              stroke={ring}
               strokeWidth="6"
               strokeLinecap="round"
               transform="rotate(-90 50 50)"
@@ -61,15 +73,24 @@ export function Dial({
             />
           ) : null}
         </svg>
-        <p className="absolute inset-0 flex items-center justify-center text-lg font-semibold tabular-nums text-[#f4f6fb]">
-          {finite(value) ? Math.round(value) : EM}
+        <p className={`absolute inset-0 flex items-center justify-center font-semibold text-[#f4f6fb] ${word ? 'text-[15px]' : 'text-lg tabular-nums'}`}>
+          {scored ? Math.round(value) : word ?? EM}
         </p>
       </div>
       <figcaption className="mt-1">
         <p className="text-xs font-medium text-[#f4f6fb]">{label}</p>
-        {note ? <p className="mt-1 max-w-[14rem] text-[11px] leading-snug text-[#b7c0ce]">{note}</p> : null}
+        {note ? <p className="mt-1 max-w-[11rem] text-[11px] leading-snug text-[#b7c0ce]">{note}</p> : null}
       </figcaption>
     </figure>
+  );
+}
+
+export function PctFigure({ value, digits }: { value: number | null | undefined; digits?: number }) {
+  const shown = displayPct(value, digits);
+  return (
+    <span className="tabular-nums" title={shown.title ?? undefined}>
+      {shown.text}
+    </span>
   );
 }
 
@@ -109,14 +130,14 @@ export function ThemeBars({ themes }: { themes: ThemeWeight[] }) {
   const total = themes.reduce((sum, theme) => sum + theme.weight, 0);
   if (!(total > 0)) return <p className="text-sm text-[#b7c0ce]">{EM}</p>;
   return (
-    <ul className="space-y-3">
+    <ul className="space-y-2">
       {themes.map((theme) => (
         <li key={theme.theme}>
           <div className="mb-1 flex items-baseline justify-between gap-3 text-[13px]">
             <span className="text-[#f4f6fb]">{theme.theme}</span>
             <span className="shrink-0 tabular-nums text-[#c5cdd8]">
               {pctText(theme.weight, 0)}
-              <span className="ml-3 text-[#b7c0ce]">score {finite(theme.score) ? Math.round(theme.score) : EM}</span>
+              {finite(theme.score) ? <span className="ml-3 text-[#b7c0ce]">score {Math.round(theme.score)}</span> : null}
             </span>
           </div>
           <div className="h-1.5 rounded-full bg-white/10">
@@ -131,16 +152,8 @@ export function ThemeBars({ themes }: { themes: ThemeWeight[] }) {
   );
 }
 
-export function WeightTreemap({ ideas }: { ideas: Idea[] }) {
-  const items = ideas.flatMap((idea, index) => {
-    if (!finite(idea.weight) || idea.weight <= 0) return [];
-    return [{
-      id: `${index}:${idea.ticker ?? 'row'}`,
-      label: idea.ticker ?? EM,
-      value: idea.weight,
-      theme: idea.theme,
-    }];
-  });
+export function WeightTreemap({ ideas }: { ideas: Parameters<typeof weightTiles>[0] }) {
+  const items = weightTiles(ideas);
   const rects = treemap(items.map(({ id, value }) => ({ id, value })), 640, 260);
   const byId = new Map(items.map((item) => [item.id, item]));
   if (rects.length === 0) return <p className="text-sm text-[#b7c0ce]">{EM}</p>;
@@ -155,17 +168,20 @@ export function WeightTreemap({ ideas }: { ideas: Idea[] }) {
           const y = rect.y + pad / 2;
           const w = Math.max(0, rect.w - pad);
           const h = Math.max(0, rect.h - pad);
-          const show = w > 48 && h > 28;
+          const label = item?.label ?? '';
+          const showLabel = label.length * 6.6 + 12 < w && h > 16;
+          const showWeight = showLabel && h > 36;
           return (
             <g key={rect.id}>
+              <title>{item?.hint}</title>
               <rect className={styles.tile} x={x} y={y} width={w} height={h} rx="6" fill={color} stroke={color} />
-              {show ? (
-                <text x={x + 8} y={y + 18} fill="#f4f6fb" fontSize="12" fontFamily="Inter, sans-serif">
-                  {item?.label}
+              {showLabel ? (
+                <text x={x + 8} y={y + 16} fill="#f4f6fb" fontSize="12" fontFamily="Inter, sans-serif">
+                  {label}
                 </text>
               ) : null}
-              {show && h > 44 ? (
-                <text x={x + 8} y={y + 34} fill="#c5cdd8" fontSize="11" fontFamily="Inter, sans-serif">
+              {showWeight ? (
+                <text x={x + 8} y={y + 32} fill="#c5cdd8" fontSize="11" fontFamily="Inter, sans-serif">
                   {pctText(item?.value ?? null, 0)}
                 </text>
               ) : null}
@@ -186,10 +202,12 @@ export function YearBars({
   years,
   values,
   market,
+  currency,
 }: {
   years: (string | null)[] | null;
   values: (number | null)[] | null;
   market: Market | null;
+  currency?: string | null;
 }) {
   const labels = years ?? [];
   const series = values ?? [];
@@ -216,7 +234,7 @@ export function YearBars({
       >
         {nums.map((value, index) => (
           <li key={index} className="min-w-0">
-            <span className="block tabular-nums text-[#f4f6fb]">{millionsText(value, market)}</span>
+            <span className="block tabular-nums text-[#f4f6fb]">{millionsText(value, market, currency)}</span>
             <span className="text-[#b7c0ce]">{labels[index] ?? EM}</span>
           </li>
         ))}
@@ -240,14 +258,15 @@ export function MarginLines({ financials }: { financials: IdeasFinancials | null
         {series.map((item) => {
           const latest = [...(item.values ?? [])].reverse().find((value) => finite(value)) ?? null;
           return (
-            <li key={item.name}>{item.name} {pctText(latest)}</li>
+            <li key={item.name}>{item.name} <PctFigure value={latest} /></li>
           );
         })}
       </ul>
     );
   }
-  const min = Math.min(...present);
-  const max = Math.max(...present);
+  const plotted = present.map((value) => Math.max(-PCT_CAP, Math.min(PCT_CAP, value)));
+  const min = Math.min(...plotted);
+  const max = Math.max(...plotted);
   const span = max - min || 1;
   const width = 280;
   const height = 72;
@@ -264,7 +283,8 @@ export function MarginLines({ financials }: { financials: IdeasFinancials | null
               return;
             }
             const x = (index / (count - 1)) * (width - 8) + 4;
-            const y = height - 6 - ((value - min) / span) * (height - 14);
+            const capped = Math.max(-PCT_CAP, Math.min(PCT_CAP, value));
+            const y = height - 6 - ((capped - min) / span) * (height - 14);
             d += `${drawing ? 'L' : 'M'}${x.toFixed(1)},${y.toFixed(1)}`;
             drawing = true;
           });
@@ -277,7 +297,7 @@ export function MarginLines({ financials }: { financials: IdeasFinancials | null
           return (
             <li key={item.name} className="inline-flex items-center gap-1.5">
               <span aria-hidden className="inline-block h-1.5 w-3 rounded-full" style={{ background: item.color }} />
-              {item.name} <span className="tabular-nums text-[#f4f6fb]">{pctText(latest)}</span>
+              {item.name} <PctFigure value={latest} />
             </li>
           );
         })}
@@ -299,13 +319,11 @@ function Tick({ x, color }: { x: number; color: string }) {
 export function ValueGauge({
   price,
   intrinsic,
-  market,
   money,
 }: {
   price: number | null;
   intrinsic: number | null;
-  market: Market | null;
-  money: (value: number | null, market: Market | null) => string;
+  money: (value: number | null) => string;
 }) {
   if (!finite(price) && !finite(intrinsic)) return <p className="text-sm text-[#b7c0ce]">{EM}</p>;
   const top = Math.max(price ?? 0, intrinsic ?? 0, 1) * 1.15;
@@ -318,8 +336,8 @@ export function ValueGauge({
         {finite(intrinsic) ? <Tick x={at(intrinsic)} color="#8b7cf6" /> : null}
       </div>
       <ul className="space-y-1 text-[13px] leading-5 text-[#c5cdd8]">
-        <li className="flex items-center gap-2"><span aria-hidden className="inline-block h-2 w-2 bg-[#f4f6fb]" />Price <span className="tabular-nums text-[#f4f6fb]">{money(price, market)}</span></li>
-        <li className="flex items-center gap-2"><span aria-hidden className="inline-block h-2 w-2 bg-[#8b7cf6]" />My estimate <span className="tabular-nums text-[#f4f6fb]">{money(intrinsic, market)}</span></li>
+        <li className="flex items-center gap-2"><span aria-hidden className="inline-block h-2 w-2 bg-[#f4f6fb]" />Price <span className="tabular-nums text-[#f4f6fb]">{money(price)}</span></li>
+        <li className="flex items-center gap-2"><span aria-hidden className="inline-block h-2 w-2 bg-[#8b7cf6]" />My estimate <span className="tabular-nums text-[#f4f6fb]">{money(intrinsic)}</span></li>
       </ul>
     </div>
   );
@@ -331,7 +349,6 @@ export function RangeTrack({
   median,
   mine,
   price,
-  market,
   money,
 }: {
   min: number | null;
@@ -339,8 +356,7 @@ export function RangeTrack({
   median: number | null;
   mine: number | null;
   price: number | null;
-  market: Market | null;
-  money: (value: number | null, market: Market | null) => string;
+  money: (value: number | null) => string;
 }) {
   const anchors = [min, max, median, mine, price].filter((value): value is number => finite(value));
   if (!finite(min) || !finite(max) || anchors.length < 2) {
@@ -365,10 +381,10 @@ export function RangeTrack({
         {finite(mine) ? <Tick x={at(mine)} color="#8b7cf6" /> : null}
       </div>
       <ul className="space-y-1 text-[13px] leading-5 text-[#c5cdd8]">
-        <li>Published range <span className="tabular-nums text-[#f4f6fb]">{money(min, market)} to {money(max, market)}</span></li>
-        <li className="flex items-center gap-2"><span aria-hidden className="inline-block h-2 w-2 bg-[#c5cdd8]" />Median <span className="tabular-nums text-[#f4f6fb]">{money(median, market)}</span></li>
-        <li className="flex items-center gap-2"><span aria-hidden className="inline-block h-2 w-2 bg-[#8b7cf6]" />My estimate <span className="tabular-nums text-[#f4f6fb]">{money(mine, market)}</span></li>
-        <li className="flex items-center gap-2"><span aria-hidden className="inline-block h-2 w-2 bg-[#f4f6fb]" />Price <span className="tabular-nums text-[#f4f6fb]">{money(price, market)}</span></li>
+        <li>Published range <span className="tabular-nums text-[#f4f6fb]">{money(min)} to {money(max)}</span></li>
+        <li className="flex items-center gap-2"><span aria-hidden className="inline-block h-2 w-2 bg-[#c5cdd8]" />Median <span className="tabular-nums text-[#f4f6fb]">{money(median)}</span></li>
+        <li className="flex items-center gap-2"><span aria-hidden className="inline-block h-2 w-2 bg-[#8b7cf6]" />My estimate <span className="tabular-nums text-[#f4f6fb]">{money(mine)}</span></li>
+        <li className="flex items-center gap-2"><span aria-hidden className="inline-block h-2 w-2 bg-[#f4f6fb]" />Price <span className="tabular-nums text-[#f4f6fb]">{money(price)}</span></li>
       </ul>
     </div>
   );

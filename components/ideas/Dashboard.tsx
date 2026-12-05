@@ -2,7 +2,7 @@
 
 import type { ReactNode } from 'react';
 import type { IdeasPayload, Mood } from '@/lib/ideas/types';
-import { countText, pctText } from '@/lib/ideas/format';
+import { checkReading, countText, finite, pctText, readingText } from '@/lib/ideas/format';
 import { summarize } from '@/lib/ideas/summary';
 import { Dial, ThemeBars, WeightTreemap } from './charts';
 import styles from './ideas.module.css';
@@ -117,8 +117,8 @@ export function Dashboard({ payload, intro }: { payload: IdeasPayload; intro: bo
         </div>
       ) : null}
 
-      <div className="mt-3 grid gap-3 lg:grid-cols-2">
-        <div className={`rounded-xl border border-white/[0.08] bg-[#101118] px-3 py-4 hover:bg-[#171821] ${intro ? styles.card : ''}`} style={intro ? { animationDelay: '80ms' } : undefined}>
+      <div className={styles.board}>
+        <div className={`${styles.moodArea} rounded-xl border border-white/[0.08] bg-[#101118] px-3 py-4 hover:bg-[#171821] ${intro ? styles.card : ''}`} style={intro ? { animationDelay: '80ms' } : undefined}>
           <h3 className="mb-3 text-[10px] font-semibold uppercase tracking-[0.14em] text-[#9aa3b5]">Mood and checks</h3>
           <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
             <Dial
@@ -128,27 +128,29 @@ export function Dashboard({ payload, intro }: { payload: IdeasPayload; intro: bo
               color={mood ? MOOD_COLOR[mood] : '#8b7cf6'}
               delay={80}
             />
-            {dials.map((check, index) => (
-              <Dial
-                key={`${check.name ?? 'check'}-${index}`}
-                label={check.name ?? 'Check'}
-                value={check.score}
-                note={check.note}
-                color="#8b7cf6"
-                delay={120 + index * 40}
-              />
-            ))}
+            {dials.map((check, index) => {
+              const reading = finite(check.score) ? null : checkReading(check.note);
+              return (
+                <Dial
+                  key={`${check.name ?? 'check'}-${index}`}
+                  label={check.name ?? 'Check'}
+                  value={check.score}
+                  note={readingText(check.note, reading)}
+                  reading={reading}
+                  color="#8b7cf6"
+                  delay={120 + index * 40}
+                />
+              );
+            })}
           </div>
         </div>
-        <div className="grid gap-3">
-          <div className={`rounded-xl border border-white/[0.08] bg-[#101118] px-3 py-4 hover:bg-[#171821] ${intro ? styles.card : ''}`} style={intro ? { animationDelay: '140ms' } : undefined}>
-            <h3 className="mb-3 text-[10px] font-semibold uppercase tracking-[0.14em] text-[#9aa3b5]">Theme exposure</h3>
-            <ThemeBars themes={summary.themes} />
-          </div>
-          <div className={`rounded-xl border border-white/[0.08] bg-[#101118] px-3 py-4 hover:bg-[#171821] ${intro ? styles.card : ''}`} style={intro ? { animationDelay: '180ms' } : undefined}>
-            <h3 className="mb-3 text-[10px] font-semibold uppercase tracking-[0.14em] text-[#9aa3b5]">Weight</h3>
-            <WeightTreemap ideas={payload.ideas ?? []} />
-          </div>
+        <div className={`${styles.themeArea} rounded-xl border border-white/[0.08] bg-[#101118] px-3 py-4 hover:bg-[#171821] ${intro ? styles.card : ''}`} style={intro ? { animationDelay: '140ms' } : undefined}>
+          <h3 className="mb-3 text-[10px] font-semibold uppercase tracking-[0.14em] text-[#9aa3b5]">Theme exposure</h3>
+          <ThemeBars themes={summary.themes} />
+        </div>
+        <div className={`${styles.weightArea} rounded-xl border border-white/[0.08] bg-[#101118] px-3 py-4 hover:bg-[#171821] ${intro ? styles.card : ''}`} style={intro ? { animationDelay: '180ms' } : undefined}>
+          <h3 className="mb-3 text-[10px] font-semibold uppercase tracking-[0.14em] text-[#9aa3b5]">Weight</h3>
+          <WeightTreemap ideas={payload.ideas ?? []} />
         </div>
       </div>
     </section>

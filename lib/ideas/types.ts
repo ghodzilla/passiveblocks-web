@@ -79,6 +79,8 @@ export interface IdeasFinancials {
   growth_yoy: number | null;
   /** Year labels, same order as the arrays above. */
   years: (string | null)[] | null;
+  /** ISO currency of the reported figures, when it differs from the listing. */
+  reported_currency: string | null;
 }
 
 export interface IdeasNews {
@@ -105,6 +107,12 @@ export interface IdeasValuation {
   margin_trend: string | null;
   verdict: Verdict | null;
   reason: string | null;
+  /** Author's label, usually High, Medium, or Low. Other short labels are kept. */
+  model_confidence: string | null;
+  /** Equity beta used in the discount rate. Unitless. */
+  beta: number | null;
+  /** Risk-free rate, percent a year. */
+  rf_pct: number | null;
 }
 
 export interface IdeasValidationSource {
@@ -126,6 +134,11 @@ export interface IdeasValidation {
   median: number | null;
   /** Author's flag. The page does not compute it. */
   divergence_flag: boolean | null;
+  /**
+   * Percent gap versus the published value.
+   * The page marks an absolute gap above 20. It does not compute the number.
+   */
+  divergence_pct: number | null;
 }
 
 export interface Idea {
@@ -137,8 +150,10 @@ export interface Idea {
   action: Action | null;
   /** Percent of the book. */
   weight: number | null;
-  /** Listing currency per share. USD for US, AUD for ASX. */
+  /** Listing currency per share. USD for US, AUD for ASX, unless price_currency is set. */
   price: number | null;
+  /** ISO currency of the price and the per-share estimates. */
+  price_currency: string | null;
   /** Oldest first. Listing currency per share. */
   sparkline: (number | null)[] | null;
   /** 0–100. */

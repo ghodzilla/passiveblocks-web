@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import type { IdeasPayload } from '@/lib/ideas/types';
 import { EM, shortDate } from '@/lib/ideas/format';
+import { showsExampleBanner } from '@/lib/ideas/parse';
 import { Dashboard } from './Dashboard';
 import { IdeasTable } from './IdeasTable';
 import { SourcesList } from './SourcesList';
@@ -108,7 +109,7 @@ export function IdeasApp({
 
         <main className="min-w-0 px-4 py-5 lg:px-6 lg:py-6">
           <header>
-            {source === 'example' ? (
+            {showsExampleBanner(source) ? (
               <p className="mb-4 rounded-lg border border-[#e4c27a]/30 bg-[#e4c27a]/10 px-3 py-2 text-sm leading-6 text-[#e4c27a]">
                 Example data for layout review. Tickers such as DEMO1 are made up. This is not the live book.
               </p>

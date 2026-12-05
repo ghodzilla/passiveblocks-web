@@ -1,7 +1,7 @@
 {
   "_comment": "EXAMPLE DATA. Fictional tickers for layout review. Not a portfolio. Do not replace this file with a real book.",
   "meta": {
-    "as_of": "2026-01-15T00:00:00Z",
+    "as_of": "2026-01-15",
     "mood": "Amber",
     "confidence": 62,
     "checks": [
@@ -12,13 +12,13 @@
       },
       {
         "name": "Credit",
-        "score": 44,
-        "note": "Example check. Not a live reading."
+        "score": null,
+        "note": "Fail: example spread is wider than the line."
       },
       {
         "name": "Liquidity",
-        "score": 58,
-        "note": "Example check. Not a live reading."
+        "score": null,
+        "note": "Pass: example impulse clears the line."
       }
     ],
     "weekly_reading": "EXAMPLE DATA. These tickers are invented for layout review. Nothing here is a recommendation or a holding.",
@@ -26,7 +26,7 @@
       "AI": 74,
       "Growth": 61,
       "Credit": 42,
-      "Policy": 55
+      "Policy": null
     },
     "book_split": {
       "Buy now": 36,
@@ -37,7 +37,7 @@
   "ideas": [
     {
       "ticker": "DEMO1",
-      "name": "Demo Alpha Mills",
+      "name": "Demo Alpha Mills International Holdings Group",
       "market": "US",
       "theme": "AI",
       "action": "Buy now",
@@ -114,7 +114,8 @@
           "2023",
           "2024",
           "2025"
-        ]
+        ],
+        "reported_currency": "USD"
       },
       "news": [
         {
@@ -140,7 +141,10 @@
         "terminal_growth": 2.5,
         "margin_trend": "rising",
         "verdict": "Under",
-        "reason": "EXAMPLE. The made-up price sits below the made-up estimate."
+        "reason": "EXAMPLE. The made-up price sits below the made-up estimate.",
+        "model_confidence": "High",
+        "beta": 1.2,
+        "rf_pct": 4.1
       },
       "validation": {
         "sources": [
@@ -162,8 +166,10 @@
         "range_min": 48,
         "range_max": 70,
         "median": 58,
-        "divergence_flag": false
-      }
+        "divergence_flag": false,
+        "divergence_pct": 8.4
+      },
+      "price_currency": "USD"
     },
     {
       "ticker": "DEMO2",
@@ -351,17 +357,18 @@
           18,
           16,
           14,
-          11
+          -1400.2
         ],
         "debt": 15,
         "net_cash": -4,
-        "growth_yoy": 4.3,
+        "growth_yoy": 1200,
         "years": [
           "2022",
           "2023",
           "2024",
           "2025"
-        ]
+        ],
+        "reported_currency": "EUR"
       },
       "news": [
         {
@@ -381,7 +388,10 @@
         "terminal_growth": 2.5,
         "margin_trend": "falling",
         "verdict": "Over",
-        "reason": "EXAMPLE. The toy price is above the toy estimate."
+        "reason": "EXAMPLE. The toy price is above the toy estimate.",
+        "model_confidence": "Low",
+        "beta": 1.4,
+        "rf_pct": 3.25
       },
       "validation": {
         "sources": [
@@ -396,8 +406,10 @@
         "range_min": 8,
         "range_max": 12,
         "median": 9.5,
-        "divergence_flag": false
-      }
+        "divergence_flag": false,
+        "divergence_pct": 24.0
+      },
+      "price_currency": "EUR"
     },
     {
       "ticker": "DEMO4",
@@ -790,7 +802,8 @@
         "terminal_growth": null,
         "margin_trend": null,
         "verdict": "Not enough data",
-        "reason": "EXAMPLE. This row is empty on purpose so missing fields render as dashes."
+        "reason": "EXAMPLE. This row is empty on purpose so missing fields render as dashes.",
+        "model_confidence": "n/a"
       },
       "validation": {
         "sources": null,
@@ -798,7 +811,8 @@
         "range_max": null,
         "median": null,
         "divergence_flag": null
-      }
+      },
+      "price_currency": "USD"
     },
     {
       "ticker": "DEMO8",
@@ -1281,7 +1295,7 @@
       "market": "US",
       "theme": "Credit",
       "action": "Buy on dip",
-      "weight": 6,
+      "weight": 1.5,
       "price": 24,
       "sparkline": [
         17.66,

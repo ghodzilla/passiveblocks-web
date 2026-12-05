@@ -33,6 +33,11 @@ function text(value: unknown): string | null {
   return trimmed ? trimmed : null;
 }
 
+function currency(value: unknown): string | null {
+  const raw = text(value);
+  return raw ? raw.toUpperCase() : null;
+}
+
 function num(value: unknown): number | null {
   if (typeof value !== 'number' || !Number.isFinite(value)) return null;
   return value;
@@ -129,6 +134,7 @@ function parseFinancials(value: unknown): IdeasFinancials | null {
     net_cash: num(row.net_cash),
     growth_yoy: num(row.growth_yoy),
     years: texts(row.years),
+    reported_currency: currency(row.reported_currency),
   };
 }
 
@@ -159,6 +165,9 @@ function parseValuation(value: unknown): IdeasValuation | null {
     margin_trend: text(row.margin_trend),
     verdict: oneOf<Verdict>(row.verdict, VERDICTS),
     reason: text(row.reason),
+    model_confidence: text(row.model_confidence),
+    beta: num(row.beta),
+    rf_pct: num(row.rf_pct) ?? num(row.rf),
   };
 }
 
@@ -186,6 +195,7 @@ function parseValidation(value: unknown): IdeasValidation | null {
     range_max: num(row.range_max),
     median: num(row.median),
     divergence_flag: flag(row.divergence_flag),
+    divergence_pct: num(row.divergence_pct),
   };
 }
 
@@ -202,6 +212,7 @@ function parseIdea(value: unknown): Idea | null {
     action: oneOf<Action>(row.action, ACTIONS),
     weight: num(row.weight),
     price: num(row.price),
+    price_currency: currency(row.price_currency),
     sparkline: nums(row.sparkline),
     conviction: num(row.conviction),
     macro_fit: text(row.macro_fit),
@@ -235,4 +246,8 @@ export function parseIdeasPayload(value: unknown): IdeasPayload {
 
 export function usesExampleFixture(databaseUrl: string | null | undefined): boolean {
   return !databaseUrl?.trim();
+}
+
+export function showsExampleBanner(source: 'database' | 'example' | 'none'): boolean {
+  return source === 'example';
 }

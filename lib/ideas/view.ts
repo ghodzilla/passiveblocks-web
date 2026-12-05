@@ -1,5 +1,5 @@
 import { ACTIONS, VERDICTS, type Action, type Idea, type Market, type Verdict } from './types';
-import { finite, gapPct, rangeSortValue, sparkLast } from './format';
+import { EM, finite, gapPct, pctText, rangeSortValue, sparkLast } from './format';
 
 export interface IdeaRowModel {
   key: string;
@@ -21,7 +21,9 @@ export type SortKey =
   | 'verdict'
   | 'range'
   | 'conviction'
-  | 'macro';
+  | 'macro'
+  | 'model'
+  | 'divergence';
 
 export type SortDir = 'asc' | 'desc';
 
@@ -40,6 +42,7 @@ export const NUMERIC_SORT = new Set<SortKey>([
   'gap',
   'range',
   'conviction',
+  'divergence',
 ]);
 
 const ACTION_ORDER: Record<Action, number> = { 'Buy now': 0, 'Buy on dip': 1, Watch: 2 };
@@ -99,6 +102,10 @@ function sortValue(idea: Idea, key: SortKey): number | string | null {
       return finite(idea.conviction) ? idea.conviction : null;
     case 'macro':
       return idea.macro_fit;
+    case 'model':
+      return idea.valuation?.model_confidence ?? null;
+    case 'divergence':
+      return finite(idea.validation?.divergence_pct) ? idea.validation?.divergence_pct ?? null : null;
     default:
       return null;
   }
@@ -152,6 +159,7 @@ export type SourceLine =
       method: string | null;
       date: string | null;
       url: string | null;
+      currency: string | null;
     }
   | {
       key: string;
@@ -164,6 +172,7 @@ export type SourceLine =
       method: string | null;
       date: string | null;
       url: string | null;
+      currency: string | null;
     };
 
 export function sourceLines(ideas: Idea[] | null | undefined): SourceLine[] {
@@ -181,6 +190,7 @@ export function sourceLines(ideas: Idea[] | null | undefined): SourceLine[] {
         method: source.method,
         date: source.date,
         url: source.url,
+        currency: idea.price_currency,
       });
     });
     (idea.news ?? []).forEach((item, index) => {
@@ -195,6 +205,7 @@ export function sourceLines(ideas: Idea[] | null | undefined): SourceLine[] {
         method: null,
         date: item.date,
         url: item.url,
+        currency: idea.price_currency,
       });
     });
     (idea.quotes ?? []).forEach((quote, index) => {
@@ -209,10 +220,54 @@ export function sourceLines(ideas: Idea[] | null | undefined): SourceLine[] {
         method: null,
         date: quote.date,
         url: quote.source_url,
+        currency: idea.price_currency,
       });
     });
   });
   return lines;
+}
+
+export const SMALL_WEIGHT_PCT = 2;
+
+export interface WeightTile {
+  id: string;
+  label: string;
+  value: number;
+  theme: string | null;
+  hint: string;
+}
+
+/** Tiles under `threshold` percent of the book fold into one Other tile. */
+export function weightTiles(ideas: Idea[] | null | undefined, threshold = SMALL_WEIGHT_PCT): WeightTile[] {
+  const tiles: WeightTile[] = [];
+  const small: { label: string; value: number }[] = [];
+  (ideas ?? []).forEach((idea, index) => {
+    if (!finite(idea.weight) || idea.weight <= 0) return;
+    const label = idea.ticker ?? EM;
+    if (idea.weight < threshold) {
+      small.push({ label, value: idea.weight });
+      return;
+    }
+    tiles.push({
+      id: `${index}:${label}`,
+      label,
+      value: idea.weight,
+      theme: idea.theme,
+      hint: `${label}, ${pctText(idea.weight, 1)}`,
+    });
+  });
+  if (small.length > 0) {
+    const value = small.reduce((sum, item) => sum + item.value, 0);
+    const names = small.map((item) => `${item.label} ${pctText(item.value, 1)}`).join(', ');
+    tiles.push({
+      id: 'other',
+      label: `Other (${small.length})`,
+      value,
+      theme: null,
+      hint: `Other (${small.length}): ${names}`,
+    });
+  }
+  return tiles;
 }
 
 export function rowDelay(index: number, count: number): number {

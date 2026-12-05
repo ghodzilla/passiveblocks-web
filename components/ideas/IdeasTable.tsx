@@ -6,6 +6,7 @@ import type { Idea, Verdict } from '@/lib/ideas/types';
 import { ACTIONS } from '@/lib/ideas/types';
 import {
   EM,
+  divergenceFlagged,
   gapPct,
   moneyText,
   pctText,
@@ -43,9 +44,19 @@ const COLUMNS: { key: SortKey; label: string; align: 'left' | 'right' }[] = [
   { key: 'gap', label: 'Gap', align: 'right' },
   { key: 'verdict', label: 'Verdict', align: 'left' },
   { key: 'range', label: 'Range', align: 'right' },
+  { key: 'model', label: 'Model', align: 'left' },
+  { key: 'divergence', label: 'Div.', align: 'right' },
   { key: 'conviction', label: 'Conv.', align: 'right' },
   { key: 'macro', label: 'Macro fit', align: 'left' },
 ];
+
+function modelClass(value: string): string {
+  const key = value.toLowerCase();
+  if (key === 'high') return 'border-[#7dcea0]/30 bg-[#7dcea0]/10 text-[#8fd4a8]';
+  if (key === 'medium') return 'border-[#e4c27a]/30 bg-[#e4c27a]/10 text-[#e4c27a]';
+  if (key === 'low') return 'border-[#f0a3a8]/30 bg-[#f0a3a8]/10 text-[#f0a3a8]';
+  return 'border-white/10 bg-white/[0.04] text-[#b7c0ce]';
+}
 
 const VERDICT_CLASS: Record<Verdict, string> = {
   Under: 'border-[#7dcea0]/30 bg-[#7dcea0]/10 text-[#8fd4a8]',
@@ -82,13 +93,13 @@ function cell(idea: Idea, key: SortKey) {
         ? <span className={ACTION_CLASS[idea.action]}>{idea.action}</span>
         : EM;
     case 'weight':
-      return pctText(idea.weight, 0);
+      return pctText(idea.weight, idea.weight != null && idea.weight < 2 ? 1 : 0);
     case 'price':
-      return moneyText(idea.price, market);
+      return moneyText(idea.price, market, idea.price_currency);
     case 'spark':
       return <Sparkline points={idea.sparkline} />;
     case 'intrinsic':
-      return moneyText(idea.valuation?.intrinsic_value, market);
+      return moneyText(idea.valuation?.intrinsic_value, market, idea.price_currency);
     case 'gap': {
       const gap = gapPct(idea.price, idea.valuation?.intrinsic_value);
       const tone = gap == null || gap === 0 ? 'text-[#c5cdd8]' : gap > 0 ? 'text-[#8fd4a8]' : 'text-[#f0a3a8]';
@@ -104,7 +115,26 @@ function cell(idea: Idea, key: SortKey) {
       );
     }
     case 'range':
-      return rangeText(idea.validation?.range_min, idea.validation?.range_max, market);
+      return rangeText(idea.validation?.range_min, idea.validation?.range_max, market, idea.price_currency);
+    case 'model': {
+      const confidence = idea.valuation?.model_confidence;
+      if (!confidence) return EM;
+      return (
+        <span className={`inline-flex rounded-full border px-2 py-0.5 text-[11px] font-medium leading-4 ${modelClass(confidence)}`}>
+          {confidence}
+        </span>
+      );
+    }
+    case 'divergence': {
+      const gap = idea.validation?.divergence_pct ?? null;
+      if (gap == null) return EM;
+      const flagged = divergenceFlagged(gap);
+      return (
+        <span className={flagged ? 'text-[#f0a3a8]' : 'text-[#c5cdd8]'} title={flagged ? 'Absolute gap is above 20%' : undefined}>
+          {signedPct(gap)}
+        </span>
+      );
+    }
     case 'conviction':
       return idea.conviction == null ? EM : String(Math.round(idea.conviction));
     case 'macro':
@@ -281,7 +311,8 @@ export function IdeasTable({ ideas, intro }: { ideas: Idea[] | null; intro: bool
                     {COLUMNS.map((column) => (
                       <span
                         key={column.key}
-                        className={`${column.align === 'right' ? 'text-right tabular-nums' : 'text-left'} ${column.key === 'ticker' ? styles.sticky : ''} ${column.key === 'name' || column.key === 'macro' ? '' : 'whitespace-nowrap'}`}
+                        className={`${column.align === 'right' ? 'text-right tabular-nums' : 'text-left'} ${column.key === 'ticker' ? styles.sticky : ''} ${column.key === 'name' ? 'min-w-0 whitespace-normal break-words' : ''} ${column.key === 'macro' ? 'line-clamp-2 min-w-0 whitespace-normal' : ''} ${column.key === 'name' || column.key === 'macro' || column.key === 'theme' ? '' : 'whitespace-nowrap'}`}
+                        title={column.key === 'macro' && row.idea.macro_fit ? row.idea.macro_fit : undefined}
                       >
                         {cell(row.idea, column.key)}
                       </span>
@@ -303,7 +334,7 @@ export function IdeasTable({ ideas, intro }: { ideas: Idea[] | null; intro: bool
         </div>
       </div>
       <p className="mt-2 text-[12px] leading-5 text-[#b7c0ce]">
-        Gap is the estimate minus the price, divided by the price. A positive gap means the price is below the estimate.
+        Gap is the estimate minus the price, divided by the price. A positive gap means the price is below the estimate. Div. is the published-value gap. An absolute gap above 20% is marked. Weights under 2% share one Other tile.
       </p>
     </section>
   );
