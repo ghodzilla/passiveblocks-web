@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
+from decimal import Decimal
 from pathlib import Path
 
 import pytest
@@ -14,6 +16,7 @@ from pb_engine.market_data.types import Candle
 from pb_engine.marks import read_marks
 from pb_engine.models import Equity, PricePrint, ShadowTrade, Signal, Strategy, TradePlan
 from pb_engine.pnl import START_USDC, closed_pnl, fees_with_exit, marked_book, within_cent
+from pb_engine.pnl import _amount as pnl_amount
 from pb_engine.rebuild_equity import (
     NEON_BACKUP,
     EquityTick,
@@ -21,11 +24,13 @@ from pb_engine.rebuild_equity import (
     apply_sqlite,
     backup_sqlite,
     format_report,
+    load_neon,
     load_sqlite,
     main,
     recompute,
     report_for,
 )
+from pb_engine.rebuild_equity import _amount as equity_amount
 from pb_engine.store import Store
 
 FIXTURES = Path(__file__).resolve().parents[1] / "fixtures" / "mainnet"
@@ -94,6 +99,42 @@ def test_short_pnl_sign_fee_and_unknown_side() -> None:
     assert fees_with_exit(100.0, 110.0, 2.0, 0.09) == pytest.approx(0.189)
     assert within_cent(marked_book(982.04, 1.5), 983.54)
     assert not within_cent(marked_book(982.04, 1.5), 1000 + 2 * -17.96 + 1.5)
+
+
+@pytest.mark.parametrize("read", [pnl_amount, equity_amount])
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        (Decimal("12.5"), 12.5),
+        ("12.5", 12.5),
+        (4, 4.0),
+        (1.25, 1.25),
+        (None, 0.0),
+        (True, 0.0),
+        (False, 0.0),
+        ("nope", 0.0),
+        (object(), 0.0),
+    ],
+)
+def test_amount_accepts_decimal_and_numeric_strings(
+    read: Callable[[object], float],
+    raw: object,
+    expected: float,
+) -> None:
+    assert read(raw) == expected
+
+
+def test_closed_pnl_with_decimals_matches_floats() -> None:
+    decimals = closed_pnl(
+        "short",
+        Decimal("100"),
+        Decimal("90"),
+        Decimal("2"),
+        Decimal("1"),
+        Decimal("0.5"),
+    )
+    floats = closed_pnl("short", 100.0, 90.0, 2.0, 1.0, 0.5)
+    assert decimals == floats
 
 
 def test_marked_book_matches_gated_realised_plus_open_marks(tmp_path: Path) -> None:
@@ -265,6 +306,40 @@ def test_neon_backup_is_created_once_and_errors_are_redacted(
     assert "redacted" in err
 
 
+def test_decimal_neon_dry_run_matches_the_float_book(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    db = tmp_path / "decimal.sqlite3"
+    store = _fee_book(db)
+    float_ticks, float_closes = load_sqlite(store)
+    float_book = recompute(float_ticks, float_closes)
+    store.close()
+
+    conn = _DecimalNeon()
+    monkeypatch.setenv("HL_DATABASE_URL", "postgres://role:secret@db.example/regime")
+    monkeypatch.setattr("pb_engine.rebuild_equity._connect", lambda _url: conn)
+    decimal_ticks, decimal_closes = load_neon(conn)
+    decimal_book = recompute(decimal_ticks, decimal_closes)
+    assert [tick.shadow_equity for tick in decimal_book] == [
+        tick.shadow_equity for tick in float_book
+    ]
+    assert decimal_book[-1].shadow_equity == 978.5
+
+    assert main(["--dry-run", "--db", str(db)]) == 0
+    out = capsys.readouterr().out
+    assert "sqlite before=800.00 after=978.50" in out
+    assert "neon before=800.00 after=978.50" in out
+    assert "realised_book=978.50" in out
+    assert "dry_run=true" in out
+    assert conn.committed is False
+    assert "secret" not in out
+    assert not list(tmp_path.glob("*.bak-20261206"))
+    with Store(db) as fresh:
+        assert fresh.latest_equity() == 800.0
+
+
 def test_sqlite_backup_is_kept(tmp_path: Path) -> None:
     db = tmp_path / "keep.sqlite3"
     db.write_bytes(b"original")
@@ -312,6 +387,53 @@ def _open_pair(path: Path) -> Store:
                 funding=0.0,
             )
         )
+    return store
+
+
+def _fee_book(path: Path) -> Store:
+    """One gated short whose fee and funding are not zero."""
+
+    store = Store(path)
+    strategy = store.add(
+        Strategy(
+            name="tsmom_4h",
+            version="1",
+            asset_class="crypto",
+            params={"hold_hours": 24},
+            params_hash="x",
+            status="shadow",
+            weight=1.0,
+        )
+    )
+    signal = _signal(store, strategy.id or 0, "short")
+    store.add(
+        TradePlan(
+            signal_id=signal.id or 0,
+            market="BTC",
+            side="short",
+            entry_px=100.0,
+            stop_px=110.0,
+            target_px=90.0,
+            size=2.0,
+            created_at=OPENED,
+        )
+    )
+    store.add(
+        ShadowTrade(
+            signal_id=signal.id or 0,
+            source="shadow",
+            book="gated",
+            entry_px=100.0,
+            exit_px=110.0,
+            fees=1.0,
+            funding=0.5,
+            realised_r=-1.0,
+            hold_seconds=3600,
+            exit_reason="stop",
+        )
+    )
+    store.add(Equity(ts=OPENED, shadow_equity=900.0))
+    store.add(Equity(ts=OPENED + timedelta(hours=2), shadow_equity=800.0))
     return store
 
 
@@ -399,6 +521,64 @@ def _stop_tape() -> Tape:
         ),
         funding=(),
     )
+
+
+class _DecimalNeon:
+    """Rows shaped like Neon: NUMERIC columns come back as Decimal."""
+
+    def __init__(self) -> None:
+        self.calls: list[tuple[str, tuple[object, ...]]] = []
+        self.committed = False
+        self.rolled = False
+        self._sql = ""
+
+    def execute(self, sql: str, params: tuple[object, ...] = ()) -> _DecimalNeon:
+        self.calls.append((sql, params))
+        self._sql = sql
+        return self
+
+    @property
+    def description(self) -> list[tuple[str]]:
+        if "hl_shadow_trade" in self._sql:
+            return [
+                ("side",),
+                ("entry_px",),
+                ("exit_px",),
+                ("fees",),
+                ("funding",),
+                ("entry_ts",),
+                ("hold_seconds",),
+                ("size",),
+            ]
+        return [("id",), ("ts",), ("shadow_equity",)]
+
+    def fetchall(self) -> list[tuple[object, ...]]:
+        if "hl_shadow_trade" in self._sql:
+            return [
+                (
+                    "short",
+                    Decimal("100"),
+                    Decimal("110"),
+                    Decimal("1"),
+                    Decimal("0.5"),
+                    OPENED,
+                    3600,
+                    Decimal("2"),
+                )
+            ]
+        return [
+            (1, OPENED, Decimal("900")),
+            (2, OPENED + timedelta(hours=2), Decimal("800")),
+        ]
+
+    def commit(self) -> None:
+        self.committed = True
+
+    def rollback(self) -> None:
+        self.rolled = True
+
+    def close(self) -> None:
+        return None
 
 
 class _Neon:

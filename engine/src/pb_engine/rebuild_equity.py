@@ -359,9 +359,17 @@ def exit_at(entry: datetime, hold_seconds: object) -> datetime:
 
 
 def _amount(value: object) -> float:
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
+    """USDC or a price. Neon NUMERIC arrives as Decimal, sometimes as text."""
+
+    if isinstance(value, bool):
         return 0.0
-    return float(value)
+    try:
+        number = float(value)  # type: ignore[arg-type]
+    except (TypeError, ValueError):
+        return 0.0
+    if number != number or number in {float("inf"), float("-inf")}:
+        return 0.0
+    return number
 
 
 def _money(value: float | None) -> str:
