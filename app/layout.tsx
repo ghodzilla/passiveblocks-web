@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
 import { Analytics } from "@vercel/analytics/next";
+import { COUNT_SCRIPT } from "@/components/motion/countScript";
 import "./globals.css";
+import "./desk-motion.css";
 
 export const metadata: Metadata = {
   title: "PassiveBlocks — DeFi Yield Intelligence",
@@ -51,7 +53,11 @@ export default function RootLayout({
           dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
         />
       </head>
-      <body className="antialiased">{children}<Analytics /></body>
+      <body className="antialiased">
+        <script dangerouslySetInnerHTML={{ __html: COUNT_SCRIPT }} />
+        {children}
+        <Analytics />
+      </body>
     </html>
   );
 }
