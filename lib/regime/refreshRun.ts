@@ -1,5 +1,5 @@
 import { openAudBook, paperLedgerFrom, retainLegacyPaper, rollAudPaper } from './audPaper';
-import { FRED_OBSERVATION_START } from './constants';
+import { FRED_OBSERVATION_START, FRED_SERIES } from './constants';
 import { buildDesk, settleForward } from './desk';
 import { fetchRegimeBundle } from './engine';
 import { fetchFredSeries } from './fred';
@@ -18,6 +18,7 @@ import { readJournal, readRefresh, writeRefreshBundle } from './state';
 import { resolveCapital } from './sizing';
 import type { SeriesPoint } from './series';
 import { snapshotFromBundle } from './assemble';
+import { seriesObservations } from './engine/fromStore';
 import { melbourneDate } from './time';
 import { publishRegime } from './view';
 import { priceUniverse } from './load';
@@ -128,6 +129,7 @@ export async function fetchLiveRefresh(now: Date): Promise<{
   realYield: SeriesPoint[];
   dollar: SeriesPoint[];
   fx: StoredFx;
+  observations: ReturnType<typeof seriesObservations>;
 }> {
   const fetchedAt = now.toISOString();
   const [bundle, book, realYield, dollar, fx] = await Promise.all([
@@ -137,6 +139,13 @@ export async function fetchLiveRefresh(now: Date): Promise<{
     themeSeries('DTWEXBGS', fetchedAt),
     fetchAudUsd(now),
   ]);
+  const observations = [
+    ...seriesObservations('WALCL', 'FRED WALCL', bundle.walcl, fetchedAt),
+    ...seriesObservations('WTREGEN', 'FRED WTREGEN', bundle.tga, fetchedAt),
+    ...seriesObservations('RRPONTSYD', 'FRED RRPONTSYD', bundle.rrp, fetchedAt),
+    ...seriesObservations(FRED_SERIES.hy, 'FRED BAMLH0A0HYM2', bundle.hy, fetchedAt),
+    ...seriesObservations('SPY', 'Yahoo chart SPY', bundle.spy ?? [], fetchedAt),
+  ];
   return {
     sources: bundle.reports.concat([priceSource(book), fxSource(fx), realYield.source, dollar.source]),
     snapshot: snapshotFromBundle(bundle),
@@ -144,6 +153,7 @@ export async function fetchLiveRefresh(now: Date): Promise<{
     realYield: realYield.points,
     dollar: dollar.points,
     fx,
+    observations,
   };
 }
 
@@ -162,6 +172,7 @@ function nextRecord(
     dollar: keepPrevious ? previous?.dollar ?? [] : live.dollar,
     decision: keepPrevious ? previous?.decision ?? null : decision,
     fx: keepPrevious ? previous?.fx ?? null : live.fx,
+    observations: keepPrevious ? previous?.observations : live.observations,
   };
 }
 
