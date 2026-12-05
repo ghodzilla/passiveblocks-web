@@ -1,4 +1,6 @@
 import React from 'react';
+import { AnimatedDetails } from '@/components/motion/AnimatedDetails';
+import { TweenFigure } from '@/components/motion/TweenFigure';
 import { DRUCK_CAPS } from '@/lib/regime/druck.config';
 import type { RegimeResult, RegimeStatus, SignalId, SignalResult, SignalStatus } from '@/lib/regime/engine/types';
 
@@ -29,6 +31,13 @@ const MOOD_CLASS: Record<RegimeStatus, string> = {
   amber: 'text-amber-800',
   red: 'text-red-800',
   unknown: 'text-neutral-700',
+};
+
+const MOOD_HEX: Record<RegimeStatus, string> = {
+  green: '#166534',
+  amber: '#92400e',
+  red: '#991b1b',
+  unknown: '#404040',
 };
 
 /** The daily refresh is 13:15 UTC, which is 12:15am Australian Eastern Daylight Time. */
@@ -135,7 +144,7 @@ export function RegimeSignals({
   return (
     <main className="min-h-screen bg-white text-neutral-900">
       <div className="mx-auto max-w-5xl px-4 py-6">
-        <header className="mb-6 flex flex-wrap items-center justify-between gap-2 border-b border-neutral-200 pb-3">
+        <header className="pb-in pb-d0 mb-6 flex flex-wrap items-center justify-between gap-2 border-b border-neutral-200 pb-3">
           <p className="text-sm text-neutral-600">PassiveBlocks</p>
           <form method="POST" action="/api/regime/logout">
             <button type="submit" className="text-sm text-neutral-700 underline">
@@ -144,29 +153,39 @@ export function RegimeSignals({
           </form>
         </header>
 
-        {note ? <p className="mb-4 text-base leading-6">{note}</p> : null}
+        {note ? <p className="pb-in pb-d1 mb-4 text-base leading-6">{note}</p> : null}
 
-        <h1 className="text-2xl font-semibold leading-tight">
+        <h1 className="pb-in pb-d1 text-2xl font-semibold leading-tight">
           Market mood:{' '}
-          <span className={`${MOOD_CLASS[regime.status]} whitespace-nowrap`}>{mood}</span>
+          <span
+            className={`${MOOD_CLASS[regime.status]} pb-mood whitespace-nowrap`}
+            style={{ '--pb-mood': MOOD_HEX[regime.status] } as React.CSSProperties}
+          >
+            {mood}
+          </span>
         </h1>
-        <p className="mt-2 text-base leading-6">{buyingSentence(regime.status)}</p>
-        <p className="mt-3 text-base leading-6">
+        <p className="pb-in pb-d2 mt-2 text-base leading-6">{buyingSentence(regime.status)}</p>
+        <p className="pb-in pb-d3 mt-3 text-base leading-6">
           Confidence <span className="font-semibold">{confidenceWord(regime.confidence)}</span>{' '}
-          <span className="text-xs text-neutral-500">{confidencePercent(regime.confidence)}</span>
+          <span className="text-xs text-neutral-500">
+            <TweenFigure text={confidencePercent(regime.confidence)} />
+          </span>
         </p>
 
-        <ul className="mt-6 divide-y divide-neutral-200 border-y border-neutral-200">
+        <ul className="pb-in pb-d4 mt-6 divide-y divide-neutral-200 border-y border-neutral-200">
           {regime.signals.map((signal) => (
-            <li key={signal.id} className="py-3 text-base leading-6 break-words">
+            <li key={signal.id} className="pb-check py-3 text-base leading-6 break-words">
               {checkLine(signal, regime.decisionDate)}
             </li>
           ))}
         </ul>
 
-        <details className="mt-6">
-          <summary className="cursor-pointer py-2 text-base font-semibold">Sources</summary>
-          <div className="mt-2 space-y-3 text-sm leading-6 text-neutral-700 break-words">
+        <AnimatedDetails
+          className="pb-in pb-d5 mt-6"
+          summaryClassName="cursor-pointer py-2 text-base font-semibold"
+          bodyClassName="mt-2 space-y-3 text-sm leading-6 text-neutral-700 break-words"
+          summary="Sources"
+        >
             <p>
               {regime.decisionDate
                 ? `Checked for ${spokenDate(regime.decisionDate, true)}.`
@@ -189,8 +208,7 @@ export function RegimeSignals({
                 )}
               </div>
             ))}
-          </div>
-        </details>
+        </AnimatedDetails>
       </div>
     </main>
   );

@@ -1,0 +1,221 @@
+/* Opt-in motion for the paper desk and the market-mood page.
+   Opacity and a 6px rise only. Nothing here scales text. */
+
+@keyframes pb-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 6px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes pb-draw {
+  from { stroke-dashoffset: 1; }
+  to { stroke-dashoffset: 0; }
+}
+
+@keyframes pb-area {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes pb-end {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes pb-fill {
+  from { transform: scaleX(0); }
+  to { transform: scaleX(1); }
+}
+
+@keyframes pb-mood {
+  from { color: #171717; }
+  to { color: var(--pb-mood, currentColor); }
+}
+
+@keyframes pb-flash-up {
+  from { background-color: rgba(61, 214, 140, 0.16); }
+  to { background-color: transparent; }
+}
+
+@keyframes pb-flash-down {
+  from { background-color: rgba(251, 113, 133, 0.14); }
+  to { background-color: transparent; }
+}
+
+@keyframes pb-live {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.72; }
+}
+
+.pb-in {
+  animation: pb-in 220ms ease-out backwards;
+  animation-delay: var(--pb-delay, 0ms);
+}
+
+.pb-d0 { --pb-delay: 0ms; }
+.pb-d1 { --pb-delay: 24ms; }
+.pb-d2 { --pb-delay: 48ms; }
+.pb-d3 { --pb-delay: 72ms; }
+.pb-d4 { --pb-delay: 96ms; }
+.pb-d5 { --pb-delay: 120ms; }
+.pb-d6 { --pb-delay: 144ms; }
+
+.pb-draw {
+  stroke-dasharray: 1;
+  stroke-dashoffset: 0;
+  animation: pb-draw 380ms ease-out backwards;
+}
+
+.pb-area {
+  animation: pb-area 380ms ease-out backwards;
+}
+
+.pb-chart-end {
+  animation: pb-end 120ms ease-out 260ms backwards;
+}
+
+.pb-fill {
+  transform-box: fill-box;
+  transform-origin: left center;
+  animation: pb-fill 360ms cubic-bezier(0.2, 0, 0, 1) backwards;
+}
+
+.pb-details:not([open]) .pb-fill {
+  animation: none;
+  transform: scaleX(0);
+}
+
+.pb-details[open] .pb-fill {
+  animation: pb-fill 360ms cubic-bezier(0.2, 0, 0, 1) backwards;
+}
+
+.pb-details:not([open]) .pb-draw {
+  animation: none;
+  stroke-dashoffset: 1;
+}
+
+.pb-details[open] .pb-draw {
+  animation: pb-draw 380ms ease-out backwards;
+}
+
+.pb-mood {
+  animation: pb-mood 340ms ease-out backwards;
+}
+
+.pb-live {
+  animation: pb-live 2.8s ease-in-out infinite;
+}
+
+.pb-flash-up {
+  animation: pb-flash-up 320ms ease-out;
+  border-radius: 4px;
+}
+
+.pb-flash-down {
+  animation: pb-flash-down 320ms ease-out;
+  border-radius: 4px;
+}
+
+.pb-figure {
+  font-variant-numeric: tabular-nums;
+}
+
+/* The boot script hides this copy once the shadow digits are running. */
+.pb-count[data-pb-ran] + .pb-count-fallback {
+  visibility: hidden;
+}
+
+.pb-card {
+  transition: border-color 180ms ease;
+}
+
+.pb-card:hover {
+  border-color: rgba(255, 255, 255, 0.28);
+}
+
+.pb-pill,
+.pb-hit {
+  transition: background-color 160ms ease, border-color 160ms ease, color 160ms ease;
+}
+
+.pb-pill:hover,
+.pb-hit:hover {
+  border-color: rgba(255, 255, 255, 0.3);
+}
+
+.pb-row {
+  transition: background-color 150ms ease;
+}
+
+.pb-row:hover {
+  background-color: rgba(255, 255, 255, 0.04);
+}
+
+.pb-check {
+  transition: background-color 160ms ease;
+}
+
+.pb-check:hover {
+  background-color: rgba(0, 0, 0, 0.04);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pb-in,
+  .pb-draw,
+  .pb-area,
+  .pb-chart-end,
+  .pb-fill,
+  .pb-mood,
+  .pb-live,
+  .pb-flash-up,
+  .pb-flash-down,
+  .pb-details:not([open]) .pb-fill,
+  .pb-details[open] .pb-fill,
+  .pb-details:not([open]) .pb-draw,
+  .pb-details[open] .pb-draw {
+    animation: none !important;
+  }
+
+  .pb-in {
+    opacity: 1 !important;
+    transform: none !important;
+  }
+
+  .pb-draw,
+  .pb-details:not([open]) .pb-draw,
+  .pb-details[open] .pb-draw {
+    stroke-dashoffset: 0 !important;
+  }
+
+  .pb-area,
+  .pb-chart-end {
+    opacity: 1 !important;
+  }
+
+  .pb-fill,
+  .pb-details:not([open]) .pb-fill,
+  .pb-details[open] .pb-fill {
+    transform: none !important;
+  }
+
+  .pb-card,
+  .pb-pill,
+  .pb-hit,
+  .pb-row,
+  .pb-check {
+    transition: none !important;
+  }
+
+  .pb-count {
+    visibility: hidden !important;
+  }
+
+  .pb-count-fallback {
+    visibility: visible !important;
+  }
+}

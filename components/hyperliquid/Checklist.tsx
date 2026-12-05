@@ -1,3 +1,5 @@
+import { AnimatedDetails } from '@/components/motion/AnimatedDetails';
+import { TweenFigure } from '@/components/motion/TweenFigure';
 import { checklistView, type Dot } from '@/lib/hyperliquid/checklist';
 import type { DeskSnapshot } from '@/lib/hyperliquid/types';
 
@@ -8,7 +10,7 @@ const DOT: Record<Dot, string> = {
   grey: '#8b9cb3',
 };
 
-const CARD = 'rounded-2xl border border-white/10 bg-[#101820]';
+const CARD = 'rounded-2xl border border-white/10 bg-[#101820] pb-card';
 
 export function Checklist({ desk, now = new Date() }: { desk: DeskSnapshot; now?: Date }) {
   const view = checklistView(desk, now);
@@ -17,19 +19,21 @@ export function Checklist({ desk, now = new Date() }: { desk: DeskSnapshot; now?
   return (
     <div className="space-y-5">
       {desk.banner ? (
-        <p className="rounded-xl border border-[#e8b84a]/40 bg-[#e8b84a]/10 px-4 py-2 text-sm text-[#f4f7fb]">
+        <p className="pb-in pb-d1 rounded-xl border border-[#e8b84a]/40 bg-[#e8b84a]/10 px-4 py-2 text-sm text-[#f4f7fb]">
           {desk.banner}
         </p>
       ) : null}
 
-      <section aria-label="Paper book value" className="flex flex-col gap-5 xl:flex-row xl:items-center xl:justify-between">
+      <section aria-label="Paper book value" className="pb-in pb-d1 flex flex-col gap-5 xl:flex-row xl:items-center xl:justify-between">
         <div className="min-w-0">
           <p className="text-sm text-[#93a0b4]">Paper book value</p>
           <div className="mt-1 flex flex-wrap items-baseline gap-x-4 gap-y-1">
-            <p className="text-4xl font-semibold tracking-tight text-white sm:text-5xl">{board.equity}</p>
+            <p className="text-4xl font-semibold tracking-tight text-white sm:text-5xl">
+              <TweenFigure text={board.equity} />
+            </p>
             <p className="text-base sm:text-lg" style={{ color: sinceColour }}>
-              <span className="font-semibold tabular-nums">{board.sinceAmount}</span>
-              <span className="font-semibold tabular-nums"> ({board.sincePct})</span>
+              <span className="font-semibold"><TweenFigure text={board.sinceAmount} /></span>
+              <span className="font-semibold"> (<TweenFigure text={board.sincePct} />)</span>
               <span className="font-normal text-[#93a0b4]"> since start</span>
             </p>
           </div>
@@ -43,8 +47,12 @@ export function Checklist({ desk, now = new Date() }: { desk: DeskSnapshot; now?
         <ul className="flex flex-wrap gap-2 xl:flex-nowrap xl:justify-end">
           {board.chips.map((chip) => (
             <li key={chip.key}>
-              <span className="inline-flex items-center gap-2 whitespace-nowrap rounded-full border border-white/10 bg-[#101820] px-3 py-1.5 text-[13px] text-[#e7eef6]">
-                <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: DOT[chip.dot] }} aria-hidden />
+              <span className="pb-pill inline-flex items-center gap-2 whitespace-nowrap rounded-full border border-white/10 bg-[#101820] px-3 py-1.5 text-[13px] text-[#e7eef6]">
+                <span
+                  className={`h-2 w-2 shrink-0 rounded-full ${chip.key === 'engine' && chip.dot === 'green' ? 'pb-live' : ''}`}
+                  style={{ background: DOT[chip.dot] }}
+                  aria-hidden
+                />
                 {chip.text}
               </span>
             </li>
@@ -53,11 +61,11 @@ export function Checklist({ desk, now = new Date() }: { desk: DeskSnapshot; now?
       </section>
 
       <div className="grid gap-4 lg:grid-cols-2">
-        <article className={`${CARD} p-4 sm:p-5`}>
+        <article className={`${CARD} pb-in pb-d2 p-4 sm:p-5`}>
           <h2 className="text-lg font-semibold text-white">Equity since start</h2>
           <EquityChart points={board.points} note={board.historyNote} />
         </article>
-        <article className={`${CARD} p-4 sm:p-5`}>
+        <article className={`${CARD} pb-in pb-d3 p-4 sm:p-5`}>
           <h2 className="text-lg font-semibold text-white">Open trades</h2>
           {board.trades.length === 0 ? (
             <p className="mt-8 text-sm text-[#93a0b4]">No taken paper trade is open.</p>
@@ -65,15 +73,15 @@ export function Checklist({ desk, now = new Date() }: { desk: DeskSnapshot; now?
             <>
             <ul className="mt-4 space-y-4 sm:hidden">
               {board.trades.map((row) => (
-                <li key={row.coin} className="border-t border-white/5 pt-3">
+                <li key={row.coin} className="pb-row border-t border-white/5 pt-3">
                   <div className="flex items-baseline justify-between gap-3">
                     <p className="text-base font-medium text-white">{row.coin}</p>
                     <p className="text-sm capitalize" style={{ color: row.side === 'short' ? '#fb7185' : '#3dd68c' }}>{row.side}</p>
                   </div>
                   <dl className="mt-2 grid grid-cols-3 gap-2 text-sm">
                     <div><dt className="text-[#93a0b4]">Entry</dt><dd className="tabular-nums text-[#d5deea]">{row.entry}</dd></div>
-                    <div><dt className="text-[#93a0b4]">Live</dt><dd className="tabular-nums text-[#d5deea]">{row.live ?? '—'}{row.delayed ? <span className="mt-0.5 block text-xs text-[#93a0b4]">price delayed</span> : null}</dd></div>
-                    <div className="text-right"><dt className="text-[#93a0b4]">P&L</dt><dd className="tabular-nums font-medium" style={{ color: row.up == null ? '#93a0b4' : row.up ? '#3dd68c' : '#fb7185' }}>{row.pnl == null ? '—' : <>{row.pnl} <span className="block">{row.pnlPct}</span></>}</dd></div>
+                    <div><dt className="text-[#93a0b4]">Live</dt><dd className="tabular-nums text-[#d5deea]">{row.live == null ? '—' : <TweenFigure text={row.live} />}{row.delayed ? <span className="mt-0.5 block text-xs text-[#93a0b4]">price delayed</span> : null}</dd></div>
+                    <div className="text-right"><dt className="text-[#93a0b4]">P&L</dt><dd className="font-medium" style={{ color: row.up == null ? '#93a0b4' : row.up ? '#3dd68c' : '#fb7185' }}>{row.pnl == null ? '—' : <><TweenFigure text={row.pnl} align="end" />{row.pnlPct ? <span className="block"><TweenFigure text={row.pnlPct} align="end" /></span> : null}</>}</dd></div>
                   </dl>
                 </li>
               ))}
@@ -89,7 +97,7 @@ export function Checklist({ desk, now = new Date() }: { desk: DeskSnapshot; now?
                 </thead>
                 <tbody>
                   {board.trades.map((row) => (
-                    <tr key={row.coin} className="border-t border-white/5 text-base">
+                    <tr key={row.coin} className="pb-row border-t border-white/5 text-base">
                       <td className="py-3.5 pr-3 font-medium text-white">
                         {row.coin}
                         {row.opened ? <span className="mt-0.5 block text-xs font-normal text-[#93a0b4]">{row.opened}</span> : null}
@@ -97,14 +105,14 @@ export function Checklist({ desk, now = new Date() }: { desk: DeskSnapshot; now?
                       <td className="py-3.5 pr-3 capitalize" style={{ color: row.side === 'short' ? '#fb7185' : '#3dd68c' }}>{row.side}</td>
                       <td className="py-3.5 pr-3 tabular-nums text-[#d5deea]">{row.entry}</td>
                       <td className="py-3.5 pr-3 tabular-nums text-[#d5deea]">
-                        {row.live ?? '—'}
+                        {row.live == null ? '—' : <TweenFigure text={row.live} />}
                         {row.delayed ? <span className="mt-0.5 block text-xs text-[#93a0b4]">price delayed</span> : null}
                       </td>
-                      <td className="py-3.5 text-right tabular-nums font-medium" style={{ color: row.up == null ? '#93a0b4' : row.up ? '#3dd68c' : '#fb7185' }}>
+                      <td className="py-3.5 text-right font-medium" style={{ color: row.up == null ? '#93a0b4' : row.up ? '#3dd68c' : '#fb7185' }}>
                         {row.pnl == null ? '—' : (
                           <>
-                            {row.pnl}
-                            <span className="ml-2">{row.pnlPct}</span>
+                            <TweenFigure text={row.pnl} align="end" />
+                            {row.pnlPct ? <span className="ml-2"><TweenFigure text={row.pnlPct} align="end" /></span> : null}
                           </>
                         )}
                       </td>
@@ -120,34 +128,38 @@ export function Checklist({ desk, now = new Date() }: { desk: DeskSnapshot; now?
         </article>
       </div>
 
-      <article className={`${CARD} px-4 py-4 sm:px-5`}>
+      <article className={`${CARD} pb-in pb-d4 px-4 py-4 sm:px-5`}>
         <div className="flex items-baseline justify-between gap-3">
           <h2 className="text-base font-semibold text-white">Paper trial: day {board.trialDay} of {board.trialDays}</h2>
           <p className="text-sm tabular-nums text-[#93a0b4]">{board.trialDay} of {board.trialDays} days</p>
         </div>
         <div className="mt-3 h-2 overflow-hidden rounded-full bg-[#1c2836]" role="presentation">
           <div
-            className="h-full rounded-full bg-[#3b82f6]"
+            className="pb-fill h-full origin-left rounded-full bg-[#3b82f6]"
             style={{ width: `${Math.max(2, Math.min(100, (board.trialDay / board.trialDays) * 100))}%` }}
           />
         </div>
       </article>
 
-      <details className="group rounded-2xl border border-white/10 bg-[#101820]">
-        <summary className="cursor-pointer list-none px-5 py-4 text-base font-semibold text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#7ef0ff] [&::-webkit-details-marker]:hidden">
-          <span className="mr-2 text-[#7ef0ff] group-open:hidden" aria-hidden>▸</span>
-          <span className="mr-2 hidden text-[#7ef0ff] group-open:inline" aria-hidden>▾</span>
-          What does this mean?
-        </summary>
-        <div className="space-y-4 px-5 pb-5">
-          <Meaning dot={view.headline.dot} title={view.headline.title} body={view.headline.body} />
-          {view.rows.map((row) => (
-            <Meaning key={row.key} dot={row.dot} title={row.title} body={row.body} />
-          ))}
-          <p className="text-base leading-relaxed text-[#c5d0e0]">{view.trial.note}</p>
-          <p className="text-base leading-relaxed text-[#93a0b4]">{view.footer}</p>
-        </div>
-      </details>
+      <AnimatedDetails
+        className={`${CARD} pb-in pb-d5`}
+        summaryClassName="cursor-pointer list-none px-5 py-4 text-base font-semibold text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#7ef0ff] [&::-webkit-details-marker]:hidden"
+        bodyClassName="space-y-4 px-5 pb-5"
+        summary={(
+          <>
+            <span className="mr-2 text-[#7ef0ff] group-open:hidden" aria-hidden>▸</span>
+            <span className="mr-2 hidden text-[#7ef0ff] group-open:inline" aria-hidden>▾</span>
+            What does this mean?
+          </>
+        )}
+      >
+        <Meaning dot={view.headline.dot} title={view.headline.title} body={view.headline.body} />
+        {view.rows.map((row) => (
+          <Meaning key={row.key} dot={row.dot} title={row.title} body={row.body} />
+        ))}
+        <p className="text-base leading-relaxed text-[#c5d0e0]">{view.trial.note}</p>
+        <p className="text-base leading-relaxed text-[#93a0b4]">{view.footer}</p>
+      </AnimatedDetails>
     </div>
   );
 }
@@ -214,10 +226,10 @@ function EquityChart({ points, note }: { points: { t: number; equity: number }[]
             </text>
           </g>
         ))}
-        <path d={area} fill="url(#paper-equity-fill)" />
-        <path d={line} fill="none" stroke="#3dd68c" strokeWidth="2.4" strokeLinejoin="round" strokeLinecap="round" />
-        <circle cx={X(last.t)} cy={Y(last.equity)} r="3.5" fill="#3dd68c" />
-        <text x={X(last.t) - 8} y={Y(last.equity) - 10} textAnchor="end" fill="#3dd68c" fontSize="13" fontWeight="600">
+        <path className="pb-area" d={area} fill="url(#paper-equity-fill)" />
+        <path className="pb-draw" pathLength={1} d={line} fill="none" stroke="#3dd68c" strokeWidth="2.4" strokeLinejoin="round" strokeLinecap="round" />
+        <circle className="pb-chart-end" cx={X(last.t)} cy={Y(last.equity)} r="3.5" fill="#3dd68c" />
+        <text className="pb-chart-end" x={X(last.t) - 8} y={Y(last.equity) - 10} textAnchor="end" fill="#3dd68c" fontSize="13" fontWeight="600">
           {label}
         </text>
         {xTicks.map((tick) => (

@@ -1,6 +1,7 @@
 import Image from 'next/image';
 import Link from 'next/link';
 import { Inter } from 'next/font/google';
+import { AnimatedDetails } from '@/components/motion/AnimatedDetails';
 import { Chip, CheckChip } from '@/components/regime/ui/Chip';
 import type { ChipTone } from '@/components/regime/ui/Chip';
 import { Checklist } from '@/components/hyperliquid/Checklist';
@@ -10,7 +11,7 @@ import { AUTONOMY_L1, bookName, strategyName, verdictName } from '@/lib/hyperliq
 
 const inter = Inter({ subsets: ['latin'], display: 'swap' });
 
-const CARD = 'rounded-2xl border border-white/10 bg-[#10192b]/90 shadow-[0_18px_50px_rgba(0,0,0,0.28)]';
+const CARD = 'rounded-2xl border border-white/10 bg-[#10192b]/90 pb-card shadow-[0_18px_50px_rgba(0,0,0,0.28)]';
 
 const SKIP: Record<string, string> = {
   bad_book: 'Prices too far apart or market too thin.',
@@ -157,7 +158,7 @@ function Meter({
       </div>
       <svg viewBox="0 0 320 18" className="mt-2 w-full" role="img" aria-label={`${label}: ${usedText} of ${capText}`}>
         <rect x="0" y="5" width="320" height="8" rx="4" fill="#2a2c38" />
-        <rect x="0" y="5" width={width} height="8" rx="4" fill={fill} />
+        <rect className="pb-fill" x="0" y="5" width={width} height="8" rx="4" fill={fill} />
         <line x1="320" x2="320" y1="2" y2="16" stroke="#f4f7fb" strokeWidth="1.5" />
       </svg>
       <p className="mt-2 text-xs leading-relaxed text-[#c5d0e0]">{help}</p>
@@ -205,7 +206,7 @@ function EquityChart({ desk }: { desk: DeskSnapshot }) {
           Now {dollars(desk.pnl.shadow_equity_usdc)}
         </text>
         {series.map((item) => (
-          <path key={item.name} d={pathFor(item.points)} fill="none" stroke={item.colour} strokeWidth="2.5" />
+          <path key={item.name} className="pb-draw" pathLength={1} d={pathFor(item.points)} fill="none" stroke={item.colour} strokeWidth="2.5" />
         ))}
       </svg>
       <div className="mt-2 flex flex-wrap gap-4 text-xs text-[#c5d0e0]">
@@ -336,7 +337,7 @@ export function DeskPage({ desk }: { desk: DeskSnapshot }) {
             'radial-gradient(ellipse 70% 55% at 8% -10%, rgba(56,189,248,0.16), transparent 55%), radial-gradient(ellipse 42% 36% at 100% 0%, rgba(251,113,133,0.10), transparent 50%)',
         }}
       />
-      <header className="relative border-b border-white/10 bg-[#070b10]/80 backdrop-blur-xl">
+      <header className="pb-in pb-d0 relative border-b border-white/10 bg-[#070b10]/80 backdrop-blur-xl">
         <div className="mx-auto flex max-w-[1440px] flex-col gap-3 px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-6">
           <div className="flex min-w-0 flex-col gap-1 sm:flex-row sm:items-center sm:gap-3">
             <Link href="/" className="shrink-0 rounded-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#34d399]">
@@ -346,19 +347,19 @@ export function DeskPage({ desk }: { desk: DeskSnapshot }) {
             <p className="min-w-0 text-sm text-[#d5deea]">Paper desk</p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <Link href="/private/regime" className="rounded-full border border-white/15 bg-[#0c1424] px-3 py-1.5 text-xs font-semibold text-[#f4f7fb] hover:bg-white/10">
+            <Link href="/private/regime" className="pb-hit rounded-full border border-white/15 bg-[#0c1424] px-3 py-1.5 text-xs font-semibold text-[#f4f7fb] hover:bg-white/10">
               Regime book
             </Link>
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-[#0c1424] px-3 py-1.5 text-xs font-semibold tracking-wide text-[#f4f7fb]">
+            <span className="pb-pill inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-[#0c1424] px-3 py-1.5 text-xs font-semibold tracking-wide text-[#f4f7fb]">
               <LockIcon />
               Paper trading only
             </span>
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-[#0c1424] px-3 py-1.5 text-xs font-semibold tracking-wide text-[#f4f7fb]">
+            <span className="pb-pill inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-[#0c1424] px-3 py-1.5 text-xs font-semibold tracking-wide text-[#f4f7fb]">
               <ShieldIcon />
               Not proven
             </span>
             <form method="POST" action="/api/regime/logout">
-              <button type="submit" className="px-2 py-1.5 text-xs text-[#c5d0e0] hover:text-[#f4f7fb]">
+              <button type="submit" className="pb-hit rounded-full px-2 py-1.5 text-xs text-[#c5d0e0] hover:bg-white/[0.06] hover:text-[#f4f7fb]">
                 Log out
               </button>
             </form>
@@ -369,13 +370,18 @@ export function DeskPage({ desk }: { desk: DeskSnapshot }) {
       <main className="relative mx-auto max-w-[1440px] space-y-5 px-4 py-6 sm:px-8 sm:py-8">
         <Checklist desk={desk} />
 
-        <details className="group rounded-md border border-white/10 bg-[#0c1218]/80">
-          <summary className="cursor-pointer list-none px-4 py-3 text-sm font-semibold tracking-wide text-[#e7eef6] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#7ef0ff] [&::-webkit-details-marker]:hidden">
-            <span className="mr-2 text-[#7ef0ff] group-open:hidden" aria-hidden>▸</span>
-            <span className="mr-2 hidden text-[#7ef0ff] group-open:inline" aria-hidden>▾</span>
-            Engine details
-          </summary>
-          <div className="space-y-4 px-4 pb-5">
+        <AnimatedDetails
+          className="pb-in pb-d6 rounded-md border border-white/10 bg-[#0c1218]/80 pb-card"
+          summaryClassName="cursor-pointer list-none px-4 py-3 text-sm font-semibold tracking-wide text-[#e7eef6] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#7ef0ff] [&::-webkit-details-marker]:hidden"
+          bodyClassName="space-y-4 px-4 pb-5"
+          summary={(
+            <>
+              <span className="mr-2 text-[#7ef0ff] group-open:hidden" aria-hidden>▸</span>
+              <span className="mr-2 hidden text-[#7ef0ff] group-open:inline" aria-hidden>▾</span>
+              Engine details
+            </>
+          )}
+        >
             <p className="text-sm leading-relaxed text-[#d5e2ee]">{desk.headline}</p>
             <p className="text-sm leading-relaxed text-[#c5d0e0]">
               {desk.source} Captured {desk.as_of_sydney ?? 'at an unknown time'}. {desk.pnl.note}
@@ -740,8 +746,7 @@ export function DeskPage({ desk }: { desk: DeskSnapshot }) {
           </div>
           <p className="mt-3 text-sm text-[#fbbf24]">These buttons stay off. They are enabled when the engine runs on the server.</p>
         </Section>
-          </div>
-        </details>
+        </AnimatedDetails>
       </main>
     </div>
   );
@@ -814,7 +819,7 @@ function Mix({ title, mix, hint }: { title: string; mix: Record<string, number>;
                 <span className="font-mono">{count}</span>
               </div>
               <div className="mt-1 h-1.5 rounded-full bg-[#2a2c38]">
-                <div className="h-1.5 rounded-full bg-[#60a5fa]" style={{ width: `${total ? (count / total) * 100 : 0}%` }} />
+                <div className="pb-fill h-1.5 origin-left rounded-full bg-[#60a5fa]" style={{ width: `${total ? (count / total) * 100 : 0}%` }} />
               </div>
             </li>
           ))}
