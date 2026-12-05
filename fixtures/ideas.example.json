@@ -1,0 +1,1396 @@
+{
+  "_comment": "EXAMPLE DATA. Fictional tickers for layout review. Not a portfolio. Do not replace this file with a real book.",
+  "meta": {
+    "as_of": "2026-01-15T00:00:00Z",
+    "mood": "Amber",
+    "confidence": 62,
+    "checks": [
+      {
+        "name": "Trend",
+        "score": 71,
+        "note": "Example check. Not a live reading."
+      },
+      {
+        "name": "Credit",
+        "score": 44,
+        "note": "Example check. Not a live reading."
+      },
+      {
+        "name": "Liquidity",
+        "score": 58,
+        "note": "Example check. Not a live reading."
+      }
+    ],
+    "weekly_reading": "EXAMPLE DATA. These tickers are invented for layout review. Nothing here is a recommendation or a holding.",
+    "theme_scores": {
+      "AI": 74,
+      "Growth": 61,
+      "Credit": 42,
+      "Policy": 55
+    },
+    "book_split": {
+      "Buy now": 36,
+      "Buy on dip": 31,
+      "Watch": 33
+    }
+  },
+  "ideas": [
+    {
+      "ticker": "DEMO1",
+      "name": "Demo Alpha Mills",
+      "market": "US",
+      "theme": "AI",
+      "action": "Buy now",
+      "weight": 12,
+      "price": 42,
+      "sparkline": [
+        28.82,
+        29.59,
+        29.95,
+        30.01,
+        30,
+        30.17,
+        30.69,
+        31.61,
+        32.79,
+        34,
+        35.01,
+        35.63,
+        35.88,
+        35.89,
+        35.91,
+        36.18,
+        36.84,
+        37.86,
+        39.09,
+        40.26,
+        41.14,
+        41.64,
+        41.78,
+        42
+      ],
+      "conviction": 82,
+      "macro_fit": "Supports the theme",
+      "thesis": "EXAMPLE. Demo Alpha Mills is a made-up mill that sells imaginary sensors. The layout uses it to show a buy.",
+      "quotes": [
+        {
+          "who": "Example Analyst",
+          "date": "2026-01-08",
+          "text": "EXAMPLE quote. This sentence is filler for the detail panel.",
+          "source_url": "https://example.com/ideas/demo1/note"
+        }
+      ],
+      "self_promotion": false,
+      "financials": {
+        "revenue": [
+          120,
+          168,
+          230,
+          310
+        ],
+        "gross_margin": [
+          61,
+          63,
+          65,
+          68
+        ],
+        "op_margin": [
+          12,
+          15,
+          18,
+          22
+        ],
+        "fcf_margin": [
+          7,
+          9,
+          12,
+          15
+        ],
+        "debt": 40,
+        "net_cash": 90,
+        "growth_yoy": 34.8,
+        "years": [
+          "2022",
+          "2023",
+          "2024",
+          "2025"
+        ]
+      },
+      "news": [
+        {
+          "date": "2026-01-06",
+          "source": "Example Wire",
+          "headline": "EXAMPLE: Demo Alpha Mills opens a pretend plant.",
+          "url": "https://example.com/ideas/demo1/news-1"
+        },
+        {
+          "date": "2025-11-12",
+          "source": "Demo Desk",
+          "headline": "EXAMPLE: A fictional order book gets longer.",
+          "url": "https://example.com/ideas/demo1/news-2"
+        }
+      ],
+      "valuation": {
+        "intrinsic_value": 61,
+        "dcf_value": 58,
+        "crosscheck_value": 64,
+        "method": "Example discounted cash flow",
+        "growth_rate": 14,
+        "discount_rate": 10,
+        "terminal_growth": 2.5,
+        "margin_trend": "rising",
+        "verdict": "Under",
+        "reason": "EXAMPLE. The made-up price sits below the made-up estimate."
+      },
+      "validation": {
+        "sources": [
+          {
+            "name": "Example Street",
+            "value": 55,
+            "method": "Example multiple",
+            "date": "2026-01-04",
+            "url": "https://example.com/ideas/demo1/example-street"
+          },
+          {
+            "name": "Demo Research",
+            "value": 64,
+            "method": "Example cash flow",
+            "date": "2026-01-05",
+            "url": "https://example.com/ideas/demo1/demo-research"
+          }
+        ],
+        "range_min": 48,
+        "range_max": 70,
+        "median": 58,
+        "divergence_flag": false
+      }
+    },
+    {
+      "ticker": "DEMO2",
+      "name": "Demo Birch Retail",
+      "market": "US",
+      "theme": "AI",
+      "action": "Buy on dip",
+      "weight": 11,
+      "price": 28,
+      "sparkline": [
+        37.15,
+        36.25,
+        35.11,
+        34.05,
+        33.36,
+        33.18,
+        33.44,
+        33.9,
+        34.22,
+        34.13,
+        33.53,
+        32.52,
+        31.36,
+        30.4,
+        29.88,
+        29.86,
+        30.23,
+        30.67,
+        30.88,
+        30.62,
+        29.86,
+        28.77,
+        27.64,
+        28
+      ],
+      "conviction": 70,
+      "macro_fit": "Supports the theme",
+      "thesis": "EXAMPLE. Demo Birch Retail is not a real shop. It stands in for a name to buy only after a dip.",
+      "quotes": [
+        {
+          "who": "Demo Desk",
+          "date": "2025-12-02",
+          "text": "EXAMPLE quote about a dip that never happened.",
+          "source_url": "https://example.com/ideas/demo2/note"
+        }
+      ],
+      "self_promotion": false,
+      "financials": {
+        "revenue": [
+          80,
+          92,
+          101,
+          110
+        ],
+        "gross_margin": [
+          42,
+          43,
+          44,
+          44
+        ],
+        "op_margin": [
+          8,
+          8,
+          9,
+          9
+        ],
+        "fcf_margin": [
+          4,
+          5,
+          5,
+          6
+        ],
+        "debt": 22,
+        "net_cash": 5,
+        "growth_yoy": 8.9,
+        "years": [
+          "2022",
+          "2023",
+          "2024",
+          "2025"
+        ]
+      },
+      "news": [
+        {
+          "date": "2025-12-18",
+          "source": "Example Wire",
+          "headline": "EXAMPLE: Demo Birch Retail cuts a fictional price.",
+          "url": "https://example.com/ideas/demo2/news-1"
+        }
+      ],
+      "valuation": {
+        "intrinsic_value": 39,
+        "dcf_value": 37,
+        "crosscheck_value": 41,
+        "method": "Example discounted cash flow",
+        "growth_rate": 9,
+        "discount_rate": 10,
+        "terminal_growth": 2.5,
+        "margin_trend": "flat",
+        "verdict": "Under",
+        "reason": "EXAMPLE. Still below the toy estimate, but the action says wait for a dip."
+      },
+      "validation": {
+        "sources": [
+          {
+            "name": "Sample and Co",
+            "value": 36,
+            "method": "Example multiple",
+            "date": "2025-12-15",
+            "url": "https://example.com/ideas/demo2/sample-and-co"
+          }
+        ],
+        "range_min": 30,
+        "range_max": 46,
+        "median": 38,
+        "divergence_flag": false
+      }
+    },
+    {
+      "ticker": "DEMO3",
+      "name": "Demo Cedar Credit",
+      "market": "ASX",
+      "theme": "AI",
+      "action": "Watch",
+      "weight": 10,
+      "price": 15,
+      "sparkline": [
+        9.04,
+        9.11,
+        9.23,
+        9.48,
+        9.84,
+        10.29,
+        10.75,
+        11.13,
+        11.38,
+        11.52,
+        11.59,
+        11.66,
+        11.82,
+        12.11,
+        12.51,
+        12.97,
+        13.41,
+        13.75,
+        13.96,
+        14.07,
+        14.13,
+        14.22,
+        14.42,
+        15
+      ],
+      "conviction": 34,
+      "macro_fit": "Fights the theme",
+      "thesis": "EXAMPLE. Demo Cedar Credit is an invented ASX name. The price in this fixture sits above the toy estimate.",
+      "quotes": [
+        {
+          "who": "Example Analyst",
+          "date": "2025-10-01",
+          "text": "EXAMPLE quote. Not a view on a listed company.",
+          "source_url": "https://example.com/ideas/demo3/note"
+        }
+      ],
+      "self_promotion": false,
+      "financials": {
+        "revenue": [
+          40,
+          44,
+          47,
+          49
+        ],
+        "gross_margin": [
+          70,
+          69,
+          68,
+          66
+        ],
+        "op_margin": [
+          28,
+          26,
+          24,
+          21
+        ],
+        "fcf_margin": [
+          18,
+          16,
+          14,
+          11
+        ],
+        "debt": 15,
+        "net_cash": -4,
+        "growth_yoy": 4.3,
+        "years": [
+          "2022",
+          "2023",
+          "2024",
+          "2025"
+        ]
+      },
+      "news": [
+        {
+          "date": "2025-09-20",
+          "source": "Demo Desk",
+          "headline": "EXAMPLE: Demo Cedar Credit is still made up.",
+          "url": "https://example.com/ideas/demo3/news-1"
+        }
+      ],
+      "valuation": {
+        "intrinsic_value": 9,
+        "dcf_value": 8.5,
+        "crosscheck_value": 10,
+        "method": "Example discounted cash flow",
+        "growth_rate": 4,
+        "discount_rate": 10,
+        "terminal_growth": 2.5,
+        "margin_trend": "falling",
+        "verdict": "Over",
+        "reason": "EXAMPLE. The toy price is above the toy estimate."
+      },
+      "validation": {
+        "sources": [
+          {
+            "name": "Example Street",
+            "value": 9.2,
+            "method": "Example cash flow",
+            "date": "2025-09-18",
+            "url": "https://example.com/ideas/demo3/example-street"
+          }
+        ],
+        "range_min": 8,
+        "range_max": 12,
+        "median": 9.5,
+        "divergence_flag": false
+      }
+    },
+    {
+      "ticker": "DEMO4",
+      "name": "Demo Drift Logistics",
+      "market": "US",
+      "theme": "Growth",
+      "action": "Buy now",
+      "weight": 9,
+      "price": 120,
+      "sparkline": [
+        95.4,
+        95.53,
+        97.06,
+        99.75,
+        102.89,
+        105.61,
+        107.17,
+        107.33,
+        106.42,
+        105.19,
+        104.55,
+        105.13,
+        107.1,
+        110.04,
+        113.14,
+        115.52,
+        116.62,
+        116.36,
+        115.24,
+        114.12,
+        113.83,
+        114.89,
+        117.25,
+        120
+      ],
+      "conviction": 61,
+      "macro_fit": "Neutral",
+      "thesis": "EXAMPLE. Demo Drift Logistics hauls nothing. Fair in this fixture means the toy price and the toy estimate nearly match.",
+      "quotes": [
+        {
+          "who": "Sample Note",
+          "date": "2026-01-03",
+          "text": "EXAMPLE quote for a fair-value row.",
+          "source_url": "https://example.com/ideas/demo4/note"
+        }
+      ],
+      "self_promotion": false,
+      "financials": {
+        "revenue": [
+          500,
+          560,
+          620,
+          680
+        ],
+        "gross_margin": [
+          24,
+          24,
+          25,
+          25
+        ],
+        "op_margin": [
+          9,
+          9,
+          10,
+          10
+        ],
+        "fcf_margin": [
+          6,
+          6,
+          7,
+          7
+        ],
+        "debt": 210,
+        "net_cash": 30,
+        "growth_yoy": 9.7,
+        "years": [
+          "2022",
+          "2023",
+          "2024",
+          "2025"
+        ]
+      },
+      "news": [
+        {
+          "date": "2026-01-02",
+          "source": "Example Wire",
+          "headline": "EXAMPLE: Demo Drift Logistics adds an imaginary route.",
+          "url": "https://example.com/ideas/demo4/news-1"
+        }
+      ],
+      "valuation": {
+        "intrinsic_value": 118,
+        "dcf_value": 116,
+        "crosscheck_value": 121,
+        "method": "Example discounted cash flow",
+        "growth_rate": 8,
+        "discount_rate": 10,
+        "terminal_growth": 2.5,
+        "margin_trend": "flat",
+        "verdict": "Fair",
+        "reason": "EXAMPLE. The two toy methods land next to the toy price."
+      },
+      "validation": {
+        "sources": [
+          {
+            "name": "Demo Research",
+            "value": 115,
+            "method": "Example multiple",
+            "date": "2025-12-20",
+            "url": "https://example.com/ideas/demo4/demo-research"
+          },
+          {
+            "name": "Example Street",
+            "value": 124,
+            "method": "Example cash flow",
+            "date": "2025-12-22",
+            "url": "https://example.com/ideas/demo4/example-street"
+          }
+        ],
+        "range_min": 100,
+        "range_max": 140,
+        "median": 119,
+        "divergence_flag": false
+      }
+    },
+    {
+      "ticker": "DEMO5",
+      "name": "Demo Ember Systems",
+      "market": "US",
+      "theme": "Growth",
+      "action": "Watch",
+      "weight": 9,
+      "price": 76,
+      "sparkline": [
+        57.99,
+        59.45,
+        61.43,
+        63.39,
+        64.82,
+        65.42,
+        65.23,
+        64.61,
+        null,
+        64.18,
+        65.12,
+        66.8,
+        68.83,
+        70.67,
+        71.84,
+        72.15,
+        71.77,
+        71.12,
+        70.76,
+        71.12,
+        72.34,
+        74.19,
+        76.22,
+        76
+      ],
+      "conviction": 48,
+      "macro_fit": "Neutral",
+      "thesis": "EXAMPLE. Demo Ember Systems is a placeholder with a missing sparkline point, so the line can break cleanly.",
+      "quotes": [
+        {
+          "who": "Example Analyst",
+          "date": "2025-08-14",
+          "text": "EXAMPLE quote. One sparkline point is intentionally empty.",
+          "source_url": "https://example.com/ideas/demo5/note"
+        }
+      ],
+      "self_promotion": false,
+      "financials": {
+        "revenue": [
+          200,
+          250,
+          290,
+          305
+        ],
+        "gross_margin": [
+          55,
+          54,
+          52,
+          50
+        ],
+        "op_margin": [
+          14,
+          13,
+          11,
+          10
+        ],
+        "fcf_margin": [
+          8,
+          7,
+          6,
+          4
+        ],
+        "debt": 80,
+        "net_cash": 12,
+        "growth_yoy": 5.2,
+        "years": [
+          "2022",
+          "2023",
+          "2024",
+          "2025"
+        ]
+      },
+      "news": [
+        {
+          "date": "2025-08-01",
+          "source": "Demo Desk",
+          "headline": "EXAMPLE: Demo Ember Systems pauses a fake launch.",
+          "url": "https://example.com/ideas/demo5/news-1"
+        }
+      ],
+      "valuation": {
+        "intrinsic_value": 70,
+        "dcf_value": 62,
+        "crosscheck_value": 88,
+        "method": "Example discounted cash flow",
+        "growth_rate": 8,
+        "discount_rate": 10,
+        "terminal_growth": 2.5,
+        "margin_trend": "falling",
+        "verdict": "Mixed",
+        "reason": "EXAMPLE. One toy method is below the price and another is above it."
+      },
+      "validation": {
+        "sources": [
+          {
+            "name": "Sample and Co",
+            "value": 73,
+            "method": "Example blend",
+            "date": "2025-08-12",
+            "url": "https://example.com/ideas/demo5/sample-and-co"
+          }
+        ],
+        "range_min": 60,
+        "range_max": 90,
+        "median": 74,
+        "divergence_flag": false
+      }
+    },
+    {
+      "ticker": "DEMO6",
+      "name": "Demo Fern Health",
+      "market": "ASX",
+      "theme": "Credit",
+      "action": "Buy now",
+      "weight": 8,
+      "price": 8.4,
+      "sparkline": [
+        10.89,
+        11.03,
+        11.1,
+        11.04,
+        10.83,
+        10.5,
+        10.15,
+        9.86,
+        9.72,
+        9.73,
+        9.84,
+        9.97,
+        10.01,
+        9.9,
+        9.64,
+        9.29,
+        8.95,
+        8.7,
+        8.61,
+        8.67,
+        8.8,
+        8.9,
+        8.9,
+        8.4
+      ],
+      "conviction": 44,
+      "macro_fit": "Fights the theme",
+      "thesis": "EXAMPLE. Demo Fern Health is fictional. The sources in this row are marked as diverging.",
+      "quotes": [
+        {
+          "who": "Demo Desk",
+          "date": "2025-07-19",
+          "text": "EXAMPLE quote on a diverging toy range.",
+          "source_url": "https://example.com/ideas/demo6/note"
+        }
+      ],
+      "self_promotion": false,
+      "financials": {
+        "revenue": [
+          30,
+          33,
+          34,
+          35
+        ],
+        "gross_margin": [
+          48,
+          47,
+          46,
+          45
+        ],
+        "op_margin": [
+          6,
+          5,
+          4,
+          3
+        ],
+        "fcf_margin": [
+          2,
+          2,
+          1,
+          1
+        ],
+        "debt": 18,
+        "net_cash": -6,
+        "growth_yoy": 2.9,
+        "years": [
+          "2022",
+          "2023",
+          "2024",
+          "2025"
+        ]
+      },
+      "news": [
+        {
+          "date": "2025-07-11",
+          "source": "Example Wire",
+          "headline": "EXAMPLE: Demo Fern Health is not a listed hospital.",
+          "url": "https://example.com/ideas/demo6/news-1"
+        }
+      ],
+      "valuation": {
+        "intrinsic_value": 5.1,
+        "dcf_value": 4.8,
+        "crosscheck_value": 6.2,
+        "method": "Example discounted cash flow",
+        "growth_rate": 3,
+        "discount_rate": 10,
+        "terminal_growth": 2.5,
+        "margin_trend": "falling",
+        "verdict": "Over",
+        "reason": "EXAMPLE. The toy estimate is below the toy price, and the published toy range is wide."
+      },
+      "validation": {
+        "sources": [
+          {
+            "name": "Example Street",
+            "value": 4.5,
+            "method": "Example cash flow",
+            "date": "2025-07-01",
+            "url": "https://example.com/ideas/demo6/example-street"
+          },
+          {
+            "name": "Demo Research",
+            "value": 13,
+            "method": "Example multiple",
+            "date": "2025-07-02",
+            "url": "https://example.com/ideas/demo6/demo-research"
+          }
+        ],
+        "range_min": 4,
+        "range_max": 14,
+        "median": 9,
+        "divergence_flag": true
+      }
+    },
+    {
+      "ticker": "DEMO7",
+      "name": "Demo Grove Payments",
+      "market": "US",
+      "theme": "Credit",
+      "action": "Watch",
+      "weight": 8,
+      "price": null,
+      "sparkline": null,
+      "conviction": null,
+      "macro_fit": null,
+      "thesis": null,
+      "quotes": null,
+      "self_promotion": null,
+      "financials": null,
+      "news": null,
+      "valuation": {
+        "intrinsic_value": null,
+        "dcf_value": null,
+        "crosscheck_value": null,
+        "method": null,
+        "growth_rate": null,
+        "discount_rate": null,
+        "terminal_growth": null,
+        "margin_trend": null,
+        "verdict": "Not enough data",
+        "reason": "EXAMPLE. This row is empty on purpose so missing fields render as dashes."
+      },
+      "validation": {
+        "sources": null,
+        "range_min": null,
+        "range_max": null,
+        "median": null,
+        "divergence_flag": null
+      }
+    },
+    {
+      "ticker": "DEMO8",
+      "name": "Demo Harbor Grid",
+      "market": "US",
+      "theme": "Policy",
+      "action": "Buy on dip",
+      "weight": 8,
+      "price": 54,
+      "sparkline": [
+        41.39,
+        41.59,
+        41.39,
+        41.12,
+        41.14,
+        41.69,
+        42.79,
+        44.24,
+        45.7,
+        46.82,
+        47.4,
+        47.44,
+        47.18,
+        46.97,
+        47.14,
+        47.88,
+        49.13,
+        50.63,
+        52.01,
+        52.96,
+        53.35,
+        53.25,
+        52.97,
+        54
+      ],
+      "conviction": 66,
+      "macro_fit": "Supports the theme",
+      "thesis": "EXAMPLE. Demo Harbor Grid powers nothing. It is a dip candidate in the sample book.",
+      "quotes": [
+        {
+          "who": "Sample Note",
+          "date": "2025-06-09",
+          "text": "EXAMPLE quote. Wait, in this fiction, for a lower toy price.",
+          "source_url": "https://example.com/ideas/demo8/note"
+        }
+      ],
+      "self_promotion": false,
+      "financials": {
+        "revenue": [
+          150,
+          170,
+          190,
+          214
+        ],
+        "gross_margin": [
+          38,
+          39,
+          40,
+          41
+        ],
+        "op_margin": [
+          16,
+          17,
+          18,
+          19
+        ],
+        "fcf_margin": [
+          10,
+          11,
+          12,
+          13
+        ],
+        "debt": 60,
+        "net_cash": 25,
+        "growth_yoy": 12.6,
+        "years": [
+          "2022",
+          "2023",
+          "2024",
+          "2025"
+        ]
+      },
+      "news": [
+        {
+          "date": "2025-06-04",
+          "source": "Demo Desk",
+          "headline": "EXAMPLE: Demo Harbor Grid wins a pretend contract.",
+          "url": "https://example.com/ideas/demo8/news-1"
+        }
+      ],
+      "valuation": {
+        "intrinsic_value": 71,
+        "dcf_value": 69,
+        "crosscheck_value": 74,
+        "method": "Example discounted cash flow",
+        "growth_rate": 11,
+        "discount_rate": 10,
+        "terminal_growth": 2.5,
+        "margin_trend": "rising",
+        "verdict": "Under",
+        "reason": "EXAMPLE. The toy price is below the toy estimate."
+      },
+      "validation": {
+        "sources": [
+          {
+            "name": "Example Street",
+            "value": 68,
+            "method": "Example cash flow",
+            "date": "2025-06-02",
+            "url": "https://example.com/ideas/demo8/example-street"
+          }
+        ],
+        "range_min": 60,
+        "range_max": 80,
+        "median": 70,
+        "divergence_flag": false
+      }
+    },
+    {
+      "ticker": "DEMO9",
+      "name": "Demo Iris Media",
+      "market": "US",
+      "theme": "Policy",
+      "action": "Buy now",
+      "weight": 7,
+      "price": 33,
+      "sparkline": [
+        29.42,
+        28.95,
+        28.57,
+        28.51,
+        28.86,
+        29.55,
+        30.38,
+        31.06,
+        31.4,
+        31.33,
+        30.95,
+        30.48,
+        30.19,
+        30.26,
+        30.74,
+        31.51,
+        32.31,
+        32.9,
+        33.11,
+        32.91,
+        32.47,
+        32.03,
+        31.85,
+        33
+      ],
+      "conviction": 55,
+      "macro_fit": "Neutral",
+      "thesis": "EXAMPLE. Demo Iris Media publishes nothing. The two toy methods disagree, so the verdict is mixed.",
+      "quotes": [
+        {
+          "who": "Example Analyst",
+          "date": "2025-05-22",
+          "text": "EXAMPLE quote for a mixed row.",
+          "source_url": "https://example.com/ideas/demo9/note"
+        }
+      ],
+      "self_promotion": false,
+      "financials": {
+        "revenue": [
+          90,
+          100,
+          108,
+          112
+        ],
+        "gross_margin": [
+          62,
+          61,
+          60,
+          59
+        ],
+        "op_margin": [
+          18,
+          17,
+          16,
+          15
+        ],
+        "fcf_margin": [
+          12,
+          11,
+          10,
+          9
+        ],
+        "debt": 10,
+        "net_cash": 40,
+        "growth_yoy": 3.7,
+        "years": [
+          "2022",
+          "2023",
+          "2024",
+          "2025"
+        ]
+      },
+      "news": [
+        {
+          "date": "2025-05-19",
+          "source": "Example Wire",
+          "headline": "EXAMPLE: Demo Iris Media is a layout prop.",
+          "url": "https://example.com/ideas/demo9/news-1"
+        }
+      ],
+      "valuation": {
+        "intrinsic_value": 30,
+        "dcf_value": 24,
+        "crosscheck_value": 39,
+        "method": "Example discounted cash flow",
+        "growth_rate": 8,
+        "discount_rate": 10,
+        "terminal_growth": 2.5,
+        "margin_trend": "falling",
+        "verdict": "Mixed",
+        "reason": "EXAMPLE. Cash flow says rich and the cross-check says cheap."
+      },
+      "validation": {
+        "sources": [
+          {
+            "name": "Demo Research",
+            "value": 32,
+            "method": "Example blend",
+            "date": "2025-05-18",
+            "url": "https://example.com/ideas/demo9/demo-research"
+          }
+        ],
+        "range_min": 25,
+        "range_max": 40,
+        "median": 31,
+        "divergence_flag": false
+      }
+    },
+    {
+      "ticker": "DEMO10",
+      "name": "Demo Juniper Cloud",
+      "market": "ASX",
+      "theme": "Growth",
+      "action": "Buy on dip",
+      "weight": 6,
+      "price": 19,
+      "sparkline": [
+        15.7,
+        15.6,
+        15.73,
+        16.07,
+        16.54,
+        17.01,
+        17.33,
+        17.43,
+        17.32,
+        17.09,
+        16.91,
+        16.88,
+        17.08,
+        17.48,
+        17.96,
+        18.4,
+        18.65,
+        18.67,
+        18.51,
+        18.28,
+        18.13,
+        18.18,
+        18.46,
+        19
+      ],
+      "conviction": 51,
+      "macro_fit": "Neutral",
+      "thesis": "EXAMPLE. Demo Juniper Cloud hosts nothing. The published toy range is marked as diverging.",
+      "quotes": [
+        {
+          "who": "Demo Desk",
+          "date": "2025-04-11",
+          "text": "EXAMPLE quote. The flag on this row is the point of the sample.",
+          "source_url": "https://example.com/ideas/demo10/note"
+        }
+      ],
+      "self_promotion": false,
+      "financials": {
+        "revenue": [
+          22,
+          28,
+          35,
+          41
+        ],
+        "gross_margin": [
+          72,
+          73,
+          74,
+          75
+        ],
+        "op_margin": [
+          4,
+          6,
+          8,
+          9
+        ],
+        "fcf_margin": [
+          1,
+          2,
+          3,
+          4
+        ],
+        "debt": 6,
+        "net_cash": 11,
+        "growth_yoy": 17.1,
+        "years": [
+          "2022",
+          "2023",
+          "2024",
+          "2025"
+        ]
+      },
+      "news": [
+        {
+          "date": "2025-04-02",
+          "source": "Example Wire",
+          "headline": "EXAMPLE: Demo Juniper Cloud is not a cloud vendor.",
+          "url": "https://example.com/ideas/demo10/news-1"
+        }
+      ],
+      "valuation": {
+        "intrinsic_value": 18.2,
+        "dcf_value": 17.4,
+        "crosscheck_value": 19.1,
+        "method": "Example discounted cash flow",
+        "growth_rate": 16,
+        "discount_rate": 10,
+        "terminal_growth": 2.5,
+        "margin_trend": "rising",
+        "verdict": "Fair",
+        "reason": "EXAMPLE. The estimate is near the price, but the outside toy numbers do not agree."
+      },
+      "validation": {
+        "sources": [
+          {
+            "name": "Example Street",
+            "value": 11,
+            "method": "Example multiple",
+            "date": "2025-04-01",
+            "url": "https://example.com/ideas/demo10/example-street"
+          },
+          {
+            "name": "Sample and Co",
+            "value": 28,
+            "method": "Example cash flow",
+            "date": "2025-04-01",
+            "url": "https://example.com/ideas/demo10/sample-and-co"
+          }
+        ],
+        "range_min": 10,
+        "range_max": 30,
+        "median": 18,
+        "divergence_flag": true
+      }
+    },
+    {
+      "ticker": "DEMO11",
+      "name": "Demo Kepler Parts",
+      "market": "ASX",
+      "theme": "Policy",
+      "action": "Watch",
+      "weight": 6,
+      "price": 6.5,
+      "sparkline": [
+        5.89,
+        5.95,
+        6.08,
+        6.23,
+        6.35,
+        6.4,
+        6.36,
+        6.26,
+        6.14,
+        6.06,
+        6.07,
+        6.15,
+        6.3,
+        6.45,
+        6.55,
+        6.56,
+        6.5,
+        6.38,
+        6.27,
+        6.22,
+        6.25,
+        6.37,
+        6.52,
+        6.5
+      ],
+      "conviction": 40,
+      "macro_fit": "Neutral",
+      "thesis": "EXAMPLE. This note is flagged as self-promotion because it praises an imaginary product from the same desk. Demo Kepler Parts is not a company.",
+      "quotes": [
+        {
+          "who": "The example desk",
+          "date": "2025-03-03",
+          "text": "EXAMPLE self-promotion quote. It praises a product that does not exist.",
+          "source_url": "https://example.com/ideas/demo11/note"
+        }
+      ],
+      "self_promotion": true,
+      "financials": {
+        "revenue": [
+          12,
+          13,
+          13,
+          14
+        ],
+        "gross_margin": [
+          30,
+          30,
+          31,
+          31
+        ],
+        "op_margin": [
+          5,
+          5,
+          5,
+          6
+        ],
+        "fcf_margin": [
+          3,
+          3,
+          3,
+          3
+        ],
+        "debt": 2,
+        "net_cash": 1,
+        "growth_yoy": 7.7,
+        "years": [
+          "2022",
+          "2023",
+          "2024",
+          "2025"
+        ]
+      },
+      "news": [
+        {
+          "date": "2025-03-01",
+          "source": "Demo Desk",
+          "headline": "EXAMPLE: a self-promotion row for the sample book.",
+          "url": "https://example.com/ideas/demo11/news-1"
+        }
+      ],
+      "valuation": {
+        "intrinsic_value": 6.4,
+        "dcf_value": 6.2,
+        "crosscheck_value": 6.6,
+        "method": "Example discounted cash flow",
+        "growth_rate": 5,
+        "discount_rate": 10,
+        "terminal_growth": 2.5,
+        "margin_trend": "flat",
+        "verdict": "Fair",
+        "reason": "EXAMPLE. Close to the toy price. The self-promotion flag is separate from the verdict."
+      },
+      "validation": {
+        "sources": [
+          {
+            "name": "Example Street",
+            "value": 6.3,
+            "method": "Example multiple",
+            "date": "2025-02-28",
+            "url": "https://example.com/ideas/demo11/example-street"
+          }
+        ],
+        "range_min": 5,
+        "range_max": 8,
+        "median": 6.4,
+        "divergence_flag": false
+      }
+    },
+    {
+      "ticker": "DEMO12",
+      "name": "Demo Lumen Rail",
+      "market": "US",
+      "theme": "Credit",
+      "action": "Buy on dip",
+      "weight": 6,
+      "price": 24,
+      "sparkline": [
+        17.66,
+        18.31,
+        18.94,
+        19.4,
+        19.61,
+        19.58,
+        19.44,
+        19.36,
+        19.46,
+        19.82,
+        20.39,
+        21.06,
+        21.64,
+        22.02,
+        22.14,
+        22.06,
+        21.92,
+        21.89,
+        22.07,
+        22.51,
+        23.13,
+        23.79,
+        24.32,
+        24
+      ],
+      "conviction": 73,
+      "macro_fit": "Supports the theme",
+      "thesis": "EXAMPLE. Demo Lumen Rail lays no track. It is the last sample row and a dip candidate.",
+      "quotes": [
+        {
+          "who": "Sample Note",
+          "date": "2025-02-14",
+          "text": "EXAMPLE quote to close the sample list.",
+          "source_url": "https://example.com/ideas/demo12/note"
+        }
+      ],
+      "self_promotion": false,
+      "financials": {
+        "revenue": [
+          70,
+          84,
+          99,
+          120
+        ],
+        "gross_margin": [
+          36,
+          37,
+          39,
+          40
+        ],
+        "op_margin": [
+          11,
+          12,
+          14,
+          16
+        ],
+        "fcf_margin": [
+          6,
+          7,
+          8,
+          10
+        ],
+        "debt": 33,
+        "net_cash": 8,
+        "growth_yoy": 21.2,
+        "years": [
+          "2022",
+          "2023",
+          "2024",
+          "2025"
+        ]
+      },
+      "news": [
+        {
+          "date": "2025-02-10",
+          "source": "Example Wire",
+          "headline": "EXAMPLE: Demo Lumen Rail remains fictional.",
+          "url": "https://example.com/ideas/demo12/news-1"
+        }
+      ],
+      "valuation": {
+        "intrinsic_value": 33,
+        "dcf_value": 31,
+        "crosscheck_value": 35,
+        "method": "Example discounted cash flow",
+        "growth_rate": 12,
+        "discount_rate": 10,
+        "terminal_growth": 2.5,
+        "margin_trend": "rising",
+        "verdict": "Under",
+        "reason": "EXAMPLE. The toy price is below the toy estimate."
+      },
+      "validation": {
+        "sources": [
+          {
+            "name": "Demo Research",
+            "value": 32,
+            "method": "Example cash flow",
+            "date": "2025-02-09",
+            "url": "https://example.com/ideas/demo12/demo-research"
+          }
+        ],
+        "range_min": 28,
+        "range_max": 38,
+        "median": 32,
+        "divergence_flag": false
+      }
+    }
+  ]
+}

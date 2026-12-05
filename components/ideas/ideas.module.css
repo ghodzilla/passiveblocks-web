@@ -1,0 +1,170 @@
+.page {
+  color-scheme: dark;
+}
+
+.card {
+  animation: cardIn 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes cardIn {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.rowIntro {
+  animation: rowIn 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes rowIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+.dialArc {
+  stroke-dashoffset: var(--target);
+  animation: dialSweep 600ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes dialSweep {
+  from { stroke-dashoffset: var(--full); }
+  to { stroke-dashoffset: var(--target); }
+}
+
+.unfold {
+  display: grid;
+  grid-template-rows: 0fr;
+  transition: grid-template-rows 250ms ease;
+}
+
+.unfoldOpen {
+  display: grid;
+  grid-template-rows: 1fr;
+  transition: grid-template-rows 250ms ease;
+}
+
+.unfoldInner {
+  min-height: 0;
+  overflow: hidden;
+}
+
+.scroller {
+  container-type: inline-size;
+  overflow-x: auto;
+}
+
+.table {
+  min-width: 1080px;
+}
+
+.cols {
+  display: grid;
+  grid-template-columns:
+    4.25rem
+    minmax(8.5rem, 1.6fr)
+    2.8rem
+    4.5rem
+    6.5rem
+    3.8rem
+    4.8rem
+    4.6rem
+    5.2rem
+    4.4rem
+    7.6rem
+    7.4rem
+    3.5rem
+    minmax(5.2rem, 1fr);
+  column-gap: 0.6rem;
+  align-items: center;
+  padding: 0.45rem 0.75rem;
+}
+
+.rowButton {
+  display: block;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  background: #101118;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  text-align: inherit;
+  cursor: pointer;
+}
+
+.rowButton:hover,
+.rowOpen {
+  background: #171821;
+}
+
+.rowButton:focus-visible {
+  outline: 2px solid #8b7cf6;
+  outline-offset: -2px;
+}
+
+.sticky {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  background: #101118;
+}
+
+.rowButton:hover .sticky,
+.rowOpen .sticky {
+  background: #171821;
+}
+
+.head {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: #0e0f16;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.headSticky {
+  position: sticky;
+  left: 0;
+  z-index: 3;
+  background: #0e0f16;
+}
+
+.detailPane {
+  position: sticky;
+  left: 0;
+  width: 100cqw;
+  max-width: 100cqw;
+  box-sizing: border-box;
+}
+
+.tile {
+  fill-opacity: 0.22;
+  stroke-opacity: 0.5;
+  stroke-width: 1;
+}
+
+.tile:hover {
+  fill-opacity: 0.34;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .card,
+  .rowIntro,
+  .dialArc {
+    animation: none !important;
+  }
+
+  .unfold,
+  .unfoldOpen,
+  .tile,
+  .rowButton {
+    transition: none !important;
+  }
+}
