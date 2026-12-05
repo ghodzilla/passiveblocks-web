@@ -11,9 +11,14 @@ CENT = 0.01
 
 
 def _amount(value: object) -> float:
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
+    """USDC or a price. Neon NUMERIC arrives as Decimal, sometimes as text."""
+
+    if isinstance(value, bool):
         return 0.0
-    number = float(value)
+    try:
+        number = float(value)  # type: ignore[arg-type]
+    except (TypeError, ValueError):
+        return 0.0
     if number != number or number in {float("inf"), float("-inf")}:
         return 0.0
     return number
