@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
 
 export const metadata: Metadata = {
-  title: 'Regime signals',
+  title: 'Market mood',
   robots: { index: false, follow: false },
 };
 
