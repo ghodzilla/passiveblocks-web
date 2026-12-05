@@ -1,6 +1,6 @@
 # Regime signal engine
 
-The page at `/private/regime` renders one pure pipeline. Inputs are stored observations. Outputs are three signals and one colour. A number on the page is a field of that result, with the series id and the observation date beside it.
+The page at `/private/regime` renders one pure pipeline. Inputs are stored observations. Outputs are three signals and one colour. The page says that in plain words: a mood, a buying limit from the book caps, and one line per check. Series ids sit in a collapsed Sources section with their observation dates.
 
 This is not the regime-v2 composite, and it is not a gauge. The composite, the paper book, and the themes still run inside the daily refresh. Their rules are unchanged. The page no longer draws them.
 
@@ -137,7 +137,7 @@ Pulled on 4 Dec 2026:
 
 Worked example: the credit value **10.87** on the 23 March 2020 case. The same fields are what the table renders.
 
-1. The cell is `signal.value` from `creditSignal`. The row also shows threshold **3.52**, rule `<= 3.52`, result **fail**, confidence, source `BAMLH0A0HYM2 2020-03-23, BAMLH0A0HYM2 2019-12-23`, and as-of **2020-03-23**.
+1. The line reads “Junk-bond spreads · Fail · 10.87% is wider than 3.52% three months ago · data from 23 Mar”. The 10.87 is `signal.value` from `creditSignal`. The 3.52 is that signal’s threshold, the print from three months earlier. Open Sources for `BAMLH0A0HYM2` on 23 Mar 2020 and 23 Dec 2019.
 2. Those two dates are the observations that entered the comparison. 10.87 is the print on 2020-03-23. 3.52 is the print on 2019-12-23, which is three calendar months before 2020-03-23. 10.87 is greater than 3.52, so the signal fails.
 3. On a refresh written after this change, the same objects are elements of the Neon row `regime_refresh` where `id = 1`, inside `payload.observations`, with `seriesId` `BAMLH0A0HYM2`. `fetchedAt` on each element is the pull time. There is still one row. There is no new table.
 4. `fetchLiveRefresh` copies them from `fetchFredSeries('BAMLH0A0HYM2')`, which requests `https://api.stlouisfed.org/fred/series/observations?series_id=BAMLH0A0HYM2`. The public series page is `https://fred.stlouisfed.org/series/BAMLH0A0HYM2`.

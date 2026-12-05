@@ -1,30 +1,127 @@
 import React from 'react';
-import type { RegimeResult, SignalResult } from '@/lib/regime/engine/types';
+import { DRUCK_CAPS } from '@/lib/regime/druck.config';
+import type { RegimeResult, RegimeStatus, SignalId, SignalResult, SignalStatus } from '@/lib/regime/engine/types';
 
-function formatValue(signal: SignalResult): string {
-  if (signal.value == null) return '—';
-  if (signal.unit === 'percent') return signal.value.toFixed(2);
-  if (signal.unit === 'z-score') return signal.value.toFixed(4);
-  return signal.value.toFixed(2);
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'] as const;
+
+const CHECK_NAME: Record<SignalId, string> = {
+  liquidity: 'Fed liquidity',
+  credit: 'Junk-bond spreads',
+  trend: 'S&P 500 trend',
+};
+
+const RESULT_WORD: Record<SignalStatus, string> = {
+  pass: 'Pass',
+  fail: 'Fail',
+  unknown: 'Waiting for data',
+};
+
+const SERIES_NAME: Record<string, string> = {
+  WALCL: 'Fed assets',
+  WTREGEN: 'Treasury cash',
+  RRPONTSYD: 'Overnight reverse repo',
+  BAMLH0A0HYM2: 'US junk-bond spread',
+  SPY: 'S&P 500 fund',
+};
+
+const MOOD_CLASS: Record<RegimeStatus, string> = {
+  green: 'text-green-800',
+  amber: 'text-amber-800',
+  red: 'text-red-800',
+  unknown: 'text-neutral-700',
+};
+
+/** The daily refresh is 13:15 UTC, which is 12:15am Australian Eastern Daylight Time. */
+export const WAITING_FOR_REFRESH = "Waiting for tonight's data refresh (12:15am AEDT).";
+
+/**
+ * Plain words for the engine's 0–1 confidence. This does not change the score.
+ * None is 0. Low is under one third, Medium is under two thirds, and High is the rest.
+ */
+export function confidenceWord(confidence: number): 'High' | 'Medium' | 'Low' | 'None' {
+  if (!(confidence > 0)) return 'None';
+  if (confidence < 1 / 3) return 'Low';
+  if (confidence < 2 / 3) return 'Medium';
+  return 'High';
 }
 
-function formatThreshold(signal: SignalResult): string {
-  if (signal.threshold == null) return '—';
-  if (signal.unit === 'percent') return signal.threshold.toFixed(2);
-  if (signal.unit === 'z-score') return signal.threshold.toFixed(2);
-  return signal.threshold.toFixed(2);
+/** Whole percent. A score above 0 that rounds to 0% is shown as under 1%, never as six decimals. */
+export function confidencePercent(confidence: number): string {
+  if (!(confidence > 0)) return '0%';
+  const percent = Math.round(Math.min(1, confidence) * 100);
+  if (percent === 0) return '<1%';
+  return `${percent}%`;
 }
 
-function rule(signal: SignalResult): string {
-  if (signal.threshold == null) return signal.comparator;
-  return `${signal.comparator} ${formatThreshold(signal)}`;
+function moodWord(status: RegimeStatus): string {
+  if (status === 'green') return 'Green';
+  if (status === 'amber') return 'Amber';
+  if (status === 'red') return 'Red';
+  return 'Not decided yet';
 }
 
-function sourceLine(signal: SignalResult): string {
-  if (signal.sources.length === 0) return 'No stored print.';
-  return signal.sources
-    .map((source) => `${source.seriesId} ${source.observationDate}`)
-    .join(', ');
+/**
+ * Buying limit from the live book caps in `DRUCK_CAPS` (green 100%, amber 50%, red 25%).
+ * Same sentence as the book rules: green may invest up to the cap, amber and red stop there.
+ */
+export function buyingSentence(status: RegimeStatus): string {
+  if (status === 'green') return `This book may invest up to ${DRUCK_CAPS.green * 100}%.`;
+  if (status === 'amber') return `This book stops at ${DRUCK_CAPS.amber * 100}% invested.`;
+  if (status === 'red') return `This book stops at ${DRUCK_CAPS.red * 100}% invested.`;
+  return WAITING_FOR_REFRESH;
+}
+
+function spokenDate(iso: string, withYear: boolean): string {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso);
+  if (!match) return iso;
+  const month = MONTHS[Number(match[2]) - 1];
+  if (!month) return iso;
+  const day = String(Number(match[3]));
+  return withYear ? `${day} ${month} ${match[1]}` : `${day} ${month}`;
+}
+
+function dataFrom(asOf: string | null, decisionDate: string): string | null {
+  if (!asOf) return null;
+  const withYear = asOf.slice(0, 4) !== decisionDate.slice(0, 4);
+  return `data from ${spokenDate(asOf, withYear)}`;
+}
+
+function plainNumber(value: number, other: number): string {
+  const digits = value.toFixed(2) === other.toFixed(2) && value !== other ? 4 : 2;
+  return value.toFixed(digits);
+}
+
+function versus(signal: SignalResult): string | null {
+  if (signal.value == null || signal.threshold == null) return null;
+  const value = plainNumber(signal.value, signal.threshold);
+  const bar = plainNumber(signal.threshold, signal.value);
+  if (signal.id === 'liquidity') {
+    if (signal.value > signal.threshold) return `${value} is above the bar of ${bar}`;
+    if (signal.value < signal.threshold) return `${value} is below the bar of ${bar}`;
+    return `${value} is level with the bar of ${bar}`;
+  }
+  if (signal.id === 'credit') {
+    if (signal.value < signal.threshold) return `${value}% is tighter than ${bar}% three months ago`;
+    if (signal.value > signal.threshold) return `${value}% is wider than ${bar}% three months ago`;
+    return `${value}% matches ${bar}% three months ago`;
+  }
+  if (signal.value > signal.threshold) return `${value} is above its 200-day average of ${bar}`;
+  if (signal.value < signal.threshold) return `${value} is below its 200-day average of ${bar}`;
+  return `${value} is level with its 200-day average of ${bar}`;
+}
+
+export function checkLine(signal: SignalResult, decisionDate: string): string {
+  const parts = [CHECK_NAME[signal.id], RESULT_WORD[signal.status]];
+  const comparison = versus(signal);
+  if (comparison) parts.push(comparison);
+  const dated = dataFrom(signal.asOf, decisionDate);
+  if (dated) parts.push(dated);
+  return parts.join(' · ');
+}
+
+function seriesLabel(seriesId: string): string {
+  const name = SERIES_NAME[seriesId];
+  return name ? `${name} (${seriesId})` : seriesId;
 }
 
 export function RegimeSignals({
@@ -34,76 +131,66 @@ export function RegimeSignals({
   regime: RegimeResult;
   note: string | null;
 }) {
+  const mood = moodWord(regime.status);
   return (
     <main className="min-h-screen bg-white text-neutral-900">
       <div className="mx-auto max-w-5xl px-4 py-6">
-      <header className="mb-6 flex items-baseline justify-between gap-4 border-b border-neutral-300 pb-3">
-        <div>
+        <header className="mb-6 flex flex-wrap items-center justify-between gap-2 border-b border-neutral-200 pb-3">
           <p className="text-sm text-neutral-600">PassiveBlocks</p>
-          <h1 className="text-xl font-semibold">Regime signals</h1>
-        </div>
-        <form method="POST" action="/api/regime/logout">
-          <button type="submit" className="text-sm text-neutral-700 underline">
-            Log out
-          </button>
-        </form>
-      </header>
+          <form method="POST" action="/api/regime/logout">
+            <button type="submit" className="text-sm text-neutral-700 underline">
+              Log out
+            </button>
+          </form>
+        </header>
 
-      {note ? <p className="mb-4 text-sm">{note}</p> : null}
+        {note ? <p className="mb-4 text-base leading-6">{note}</p> : null}
 
-      <p className="mb-4 text-sm">
-        Regime <strong>{regime.status}</strong>
-        {' · '}
-        confidence {regime.confidence.toFixed(6)}
-        {' · '}
-        oldest input {regime.asOf ?? 'none'}
-        {' · '}
-        decision {regime.decisionDate || 'none'}
-      </p>
-      <ul className="mb-4 list-disc pl-5 text-sm">
-        {regime.confidenceReasons.map((reason) => (
-          <li key={reason}>{reason}</li>
-        ))}
-      </ul>
+        <h1 className="text-2xl font-semibold leading-tight">
+          Market mood:{' '}
+          <span className={`${MOOD_CLASS[regime.status]} whitespace-nowrap`}>{mood}</span>
+        </h1>
+        <p className="mt-2 text-base leading-6">{buyingSentence(regime.status)}</p>
+        <p className="mt-3 text-base leading-6">
+          Confidence <span className="font-semibold">{confidenceWord(regime.confidence)}</span>{' '}
+          <span className="text-xs text-neutral-500">{confidencePercent(regime.confidence)}</span>
+        </p>
 
-      <div className="overflow-x-auto">
-      <table className="w-full min-w-[720px] border-collapse text-left text-sm">
-        <thead>
-          <tr className="border-b border-neutral-400">
-            <th className="py-2 pr-3 font-semibold">Signal</th>
-            <th className="py-2 pr-3 font-semibold">Value</th>
-            <th className="py-2 pr-3 font-semibold">Threshold</th>
-            <th className="py-2 pr-3 font-semibold">Rule</th>
-            <th className="py-2 pr-3 font-semibold">Result</th>
-            <th className="py-2 pr-3 font-semibold">Confidence</th>
-            <th className="py-2 pr-3 font-semibold">Source</th>
-            <th className="py-2 font-semibold">As of</th>
-          </tr>
-        </thead>
-        <tbody>
+        <ul className="mt-6 divide-y divide-neutral-200 border-y border-neutral-200">
           {regime.signals.map((signal) => (
-            <tr key={signal.id} className="border-b border-neutral-200 align-top">
-              <td className="py-2 pr-3">{signal.label}</td>
-              <td className="py-2 pr-3">{formatValue(signal)}</td>
-              <td className="py-2 pr-3">{formatThreshold(signal)}</td>
-              <td className="py-2 pr-3">{rule(signal)}</td>
-              <td className="py-2 pr-3">{signal.status}</td>
-              <td className="py-2 pr-3">{signal.confidence.toFixed(6)}</td>
-              <td className="py-2 pr-3">{sourceLine(signal)}</td>
-              <td className="py-2">{signal.asOf ?? '—'}</td>
-            </tr>
+            <li key={signal.id} className="py-3 text-base leading-6 break-words">
+              {checkLine(signal, regime.decisionDate)}
+            </li>
           ))}
-        </tbody>
-      </table>
-      </div>
-      <ul className="mt-4 space-y-2 text-xs text-neutral-700">
-        {regime.signals.map((signal) => (
-          <li key={`${signal.id}-why`}>
-            <span className="font-semibold">{signal.label}. </span>
-            {signal.confidenceReasons.join(' ')}
-          </li>
-        ))}
-      </ul>
+        </ul>
+
+        <details className="mt-6">
+          <summary className="cursor-pointer py-2 text-base font-semibold">Sources</summary>
+          <div className="mt-2 space-y-3 text-sm leading-6 text-neutral-700 break-words">
+            <p>
+              {regime.decisionDate
+                ? `Checked for ${spokenDate(regime.decisionDate, true)}.`
+                : 'No check date was saved.'}
+              {regime.asOf ? ` Oldest input used: ${spokenDate(regime.asOf, true)}.` : ''}
+            </p>
+            {regime.signals.map((signal) => (
+              <div key={`${signal.id}-sources`}>
+                <p className="font-medium text-neutral-900">{CHECK_NAME[signal.id]}</p>
+                {signal.sources.length === 0 ? (
+                  <p>No saved reading.</p>
+                ) : (
+                  <ul className="list-disc pl-5">
+                    {signal.sources.map((source) => (
+                      <li key={`${signal.id}-${source.seriesId}-${source.observationDate}`}>
+                        {seriesLabel(source.seriesId)}, {spokenDate(source.observationDate, true)}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            ))}
+          </div>
+        </details>
       </div>
     </main>
   );
