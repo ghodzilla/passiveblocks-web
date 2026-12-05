@@ -26,6 +26,7 @@ from pb_engine.market_data.ws import PublicStream, SocketTimeout
 from pb_engine.market_data.ws_live import connect_mainnet
 from pb_engine.models import CloseEvent, Fill
 from pb_engine.neon_sync import mirror
+from pb_engine.pnl import closed_pnl, fees_with_exit
 from pb_engine.shadow import slip_cap
 from pb_engine.store import Store
 from pb_engine.strategies.bars import bars_for
@@ -51,21 +52,22 @@ def run_live_cycle(
     with Store(db) as store:
         record_universe(store, tape, clock.date())
         _record_tape(store, tape, clock)
-        closed = advance_open(store, tape, clock)
-        prior = store.latest_equity()
-        if prior is None:
-            prior = float(config.SIM_STARTING_EQUITY_USDC)
-        result = run_once(
-            store,
-            tape,
-            seed=seed,
-            now=clock,
-            replay_history=False,
-            git_sha="live-paper",
-            require_stream=True,
-            stream_time=stream_time,
-            prior_equity=prior + closed,
-        )
+        with store.atomic():
+            closed = advance_open(store, tape, clock)
+            prior = store.latest_equity()
+            if prior is None:
+                prior = float(config.SIM_STARTING_EQUITY_USDC)
+            result = run_once(
+                store,
+                tape,
+                seed=seed,
+                now=clock,
+                replay_history=False,
+                git_sha="live-paper",
+                require_stream=True,
+                stream_time=stream_time,
+                prior_equity=prior + closed,
+            )
         store.trim_series()
         _mirror(store)
         return result
@@ -153,30 +155,34 @@ def advance_open(store: Store, tape: Tape, now: datetime) -> float:
         "WHERE sh.exit_px IS NULL",
     )
     pnl = 0.0
-    for row in rows:
-        hit = _exit_hit(row, tape)
-        if hit is None:
-            continue
-        price, reason, when, hold = hit
-        entry = float(row["entry_px"] or 0)
-        size = float(row["size"] or 0)
-        trade = _trade_pnl(str(row["side"]), entry, price, size, row["fees"], row["funding"])
-        risk = abs(entry - float(row["stop_px"] or 0)) * size
-        realised = trade / risk if risk > 0 else None
-        closed = store.finish_shadow(
-            int(row["shadow_id"]),
-            exit_px=price,
-            exit_reason=reason,
-            realised_r=realised,
-            fees=None if row["fees"] is None else float(row["fees"]),
-            funding=None if row["funding"] is None else float(row["funding"]),
-            hold_seconds=hold,
-        )
-        if not closed:
-            continue
-        pnl += trade
-        if row["plan_id"] is not None and str(row["book"]) == "gated" and size > 0:
-            _close_plan(store, row, price, when, now)
+    with store.atomic():
+        for row in rows:
+            hit = _exit_hit(row, tape)
+            if hit is None:
+                continue
+            price, reason, when, hold = hit
+            entry = float(row["entry_px"] or 0)
+            size = float(row["size"] or 0)
+            fees = fees_with_exit(entry, price, size, row["fees"])
+            trade = closed_pnl(str(row["side"]), entry, price, size, fees, row["funding"])
+            risk = abs(entry - float(row["stop_px"] or 0)) * size
+            realised = trade / risk if risk > 0 else None
+            closed = store.finish_shadow(
+                int(row["shadow_id"]),
+                exit_px=price,
+                exit_reason=reason,
+                realised_r=realised,
+                fees=fees,
+                funding=None if row["funding"] is None else float(row["funding"]),
+                hold_seconds=hold,
+            )
+            if not closed:
+                continue
+            # Both copies close. Only the gated fill moves the official book.
+            if str(row["book"]) == "gated":
+                pnl += trade
+            if row["plan_id"] is not None and str(row["book"]) == "gated" and size > 0:
+                _close_plan(store, row, price, when, now)
     return pnl
 
 
@@ -286,21 +292,6 @@ def _close_plan(
             created_at=now,
         )
     )
-
-
-def _trade_pnl(
-    side: str,
-    entry: float,
-    price: float,
-    size: float,
-    fees: object,
-    funding: object,
-) -> float:
-    if size <= 0 or entry <= 0:
-        return 0.0
-    sign = 1.0 if side == "long" else -1.0
-    gross = sign * (price - entry) * size
-    return gross - float(fees or 0) - float(funding or 0)
 
 
 def _params(raw: object) -> dict[str, object]:

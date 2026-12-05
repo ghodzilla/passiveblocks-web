@@ -174,10 +174,21 @@ function EquityChart({ desk }: { desk: DeskSnapshot }) {
   const low = Math.min(980, ...values);
   const high = Math.max(1010, ...values);
   const span = high - low || 1;
-  const pathFor = (points: { equity: number }[]) =>
+  const stamps = series
+    .flatMap((item) => item.points.map((point) => (point.t ? Date.parse(point.t) : Number.NaN)))
+    .filter((value) => Number.isFinite(value));
+  const t0 = stamps.length ? Math.min(...stamps) : 0;
+  const t1 = stamps.length ? Math.max(...stamps) : 1;
+  const spanT = t1 - t0 || 1;
+  const pathFor = (points: { t: string | null; equity: number }[]) =>
     points
       .map((point, index) => {
-        const x = points.length === 1 ? 20 : 20 + (index / (points.length - 1)) * 600;
+        const at = point.t ? Date.parse(point.t) : Number.NaN;
+        const x = points.length === 1
+          ? 20
+          : Number.isFinite(at)
+            ? 20 + ((at - t0) / spanT) * 600
+            : 20 + (index / (points.length - 1)) * 600;
         const y = 180 - ((point.equity - low) / span) * 150;
         return `${index === 0 ? 'M' : 'L'}${x.toFixed(1)} ${y.toFixed(1)}`;
       })

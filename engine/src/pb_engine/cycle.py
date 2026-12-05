@@ -702,7 +702,10 @@ def _persist(
             fills += 1
             if sim.exit_px is not None:
                 closed += 1
-                pnl += sim.pnl
+                # The ungated row is the research copy of the same fill.
+                # Official equity counts the gated book once.
+                if sim.book == "gated":
+                    pnl += sim.pnl
                 bucket = gated_r if sim.book == "gated" else ungated_r
                 bucket.append(sim.realised_r)
             if not sim.taken or gate.id is None:

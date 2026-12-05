@@ -27,7 +27,6 @@ def test_replay_cycle_is_shadow_only_and_offline(tmp_path: Path, monkeypatch) ->
     result = run_once_replay(FIXTURES, db)
     assert result.taken >= 1
     assert result.closed >= 1
-    assert result.equity != 1000
     assert result.signals >= 2
     assert result.shadow_fills >= 1
 

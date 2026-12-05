@@ -12,6 +12,8 @@ from __future__ import annotations
 import json
 import sqlite3
 import types
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import fields, replace
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
@@ -424,6 +426,7 @@ class Store:
 
     def __init__(self, path: str | Path | None = None) -> None:
         self.path = _sqlite_path(self.default_path if path is None else path)
+        self._depth = 0
         self._conn = sqlite3.connect(self.path)
         self._conn.row_factory = sqlite3.Row
         self._conn.execute("PRAGMA foreign_keys = ON")
@@ -431,7 +434,33 @@ class Store:
         self._conn.execute("PRAGMA foreign_keys = ON")
         self._conn.execute("PRAGMA user_version = 1")
         self._seed_control()
+        self._commit()
+
+    def _commit(self) -> None:
+        if self._depth:
+            return
         self._conn.commit()
+
+    @contextmanager
+    def atomic(self) -> Iterator[None]:
+        """Hold one transaction open so a pair of writes lands together.
+
+        A gated close and its ungated research copy, and the equity row
+        that follows them, commit once. A failure rolls the whole set back.
+        """
+
+        self._depth += 1
+        try:
+            yield
+        except BaseException:
+            if self._depth == 1:
+                self._conn.rollback()
+            raise
+        else:
+            if self._depth == 1:
+                self._conn.commit()
+        finally:
+            self._depth -= 1
 
     def close(self) -> None:
         self._conn.close()
@@ -478,9 +507,10 @@ class Store:
         sql = f"INSERT INTO {table} ({names}) VALUES ({placeholders})"
         try:
             cursor = self._conn.execute(sql, values)
-            self._conn.commit()
+            self._commit()
         except sqlite3.IntegrityError:
-            self._conn.rollback()
+            if self._depth == 0:
+                self._conn.rollback()
             raise
         loaded = self.get(type(row), int(cursor.lastrowid or 0))
         if loaded is None:
@@ -533,7 +563,7 @@ class Store:
                 row_id,
             ),
         )
-        self._conn.commit()
+        self._commit()
         return cursor.rowcount == 1
 
     def trim_series(self, *, heartbeats: int = 2000, equity_rows: int = 8000) -> None:
@@ -547,7 +577,7 @@ class Store:
                 f"(SELECT id FROM {table} ORDER BY id DESC LIMIT ?)",
                 (keep,),
             )
-        self._conn.commit()
+        self._commit()
 
     def record_mids(self, mids: dict[str, float], now: datetime) -> int:
         """Keep one mid per coin per minute. A second write in that minute is ignored."""
@@ -569,7 +599,7 @@ class Store:
                 (bucket, market, float(mid)),
             )
             written += int(cursor.rowcount)
-        self._conn.commit()
+        self._commit()
         return written
 
     def prune_prices(self, now: datetime, *, days: int = 8) -> int:
@@ -581,7 +611,7 @@ class Store:
             raise ValueError("price tape keep must be at least 1 day")
         cutoff = (now.astimezone(UTC) - timedelta(days=days)).isoformat()
         cursor = self._conn.execute("DELETE FROM hl_price WHERE ts < ?", (cutoff,))
-        self._conn.commit()
+        self._commit()
         return int(cursor.rowcount)
 
     def mirror_map(self) -> dict[tuple[str, int], int]:
@@ -623,7 +653,7 @@ class Store:
                 for (table, sqlite_id), remote in mapping.items()
             ],
         )
-        self._conn.commit()
+        self._commit()
 
     def _ensure_mirror_cursor(self) -> None:
         self._conn.execute(
@@ -642,13 +672,24 @@ class Store:
             self._conn.execute(
                 "ALTER TABLE hl_mirror_cursor ADD COLUMN exit_synced INTEGER NOT NULL DEFAULT 0"
             )
-        self._conn.commit()
+        self._commit()
 
     def latest_equity(self) -> float | None:
         rows = self.read("SELECT shadow_equity FROM hl_equity ORDER BY id DESC LIMIT 1")
         if not rows:
             return None
         return float(rows[0]["shadow_equity"])
+
+    def update_shadow_equity(self, row_id: int, shadow_equity: float) -> None:
+        """Replace one paper-equity tick. This does not send an order."""
+
+        if isinstance(shadow_equity, bool) or not isinstance(shadow_equity, (int, float)):
+            raise TypeError("shadow equity must be a number")
+        self._conn.execute(
+            "UPDATE hl_equity SET shadow_equity = ? WHERE id = ?",
+            (float(shadow_equity), row_id),
+        )
+        self._commit()
 
     def prune(self) -> dict[str, int]:
         """Drop old health, risk, and outbox rows, then vacuum.
@@ -657,13 +698,13 @@ class Store:
         """
 
         removed = self._trim_logs(_PRUNE_KEEP)
-        self._conn.commit()
+        self._commit()
         self._conn.execute("VACUUM")
         if self._db_bytes() > _DB_CAP_BYTES:
             removed_tight = self._trim_logs(_PRUNE_TIGHT)
             for name, count in removed_tight.items():
                 removed[name] = removed.get(name, 0) + count
-            self._conn.commit()
+            self._commit()
             self._conn.execute("VACUUM")
         removed["db_bytes"] = self._db_bytes()
         return removed
@@ -733,7 +774,7 @@ class Store:
             f"UPDATE hl_control SET {assignments} WHERE id = 1",
             parameters,
         )
-        self._conn.commit()
+        self._commit()
         return self.get_control()
 
     def _seed_control(self) -> None:
