@@ -86,13 +86,13 @@ def calculate_liquidation_price_cross(
     
     # Maintenance leverage = 2 * maxLeverage
     maintenance_leverage = 2.0 * max_leverage
-    l = 1.0 / maintenance_leverage
-    
+    maintenance_fraction = 1.0 / maintenance_leverage
+
     # Margin available = account_value - total_maintenance_margin
     margin_available = account_value - total_maintenance_margin
-    
+
     # Liquidation price = price - side * margin_available / position_size / (1 - l * side)
-    denominator = 1.0 - l * side_num
+    denominator = 1.0 - maintenance_fraction * side_num
     if abs(denominator) < 1e-10:
         raise ValueError(f"Denominator too small: {denominator}")
     
@@ -134,19 +134,19 @@ def calculate_liquidation_price_isolated(
     
     # Maintenance leverage = 2 * maxLeverage
     maintenance_leverage = 2.0 * max_leverage
-    l = 1.0 / maintenance_leverage
-    
+    maintenance_fraction = 1.0 / maintenance_leverage
+
     # Position notional = entry_price * position_size
     position_notional = entry_price * position_size
-    
+
     # Maintenance margin required = position_notional * l
-    maintenance_margin_required = position_notional * l
+    maintenance_margin_required = position_notional * maintenance_fraction
     
     # Margin available = isolated_margin - maintenance_margin_required
     margin_available = isolated_margin - maintenance_margin_required
     
     # Liquidation price = price - side * margin_available / position_size / (1 - l * side)
-    denominator = 1.0 - l * side_num
+    denominator = 1.0 - maintenance_fraction * side_num
     if abs(denominator) < 1e-10:
         raise ValueError(f"Denominator too small: {denominator}")
     
@@ -182,6 +182,29 @@ def calculate_liquidation_price_simplified(
         return entry_price * (1.0 + 1.0/leverage - mmr)
 
 
+def stricter_liquidation_price(
+    side: str,
+    liq_cross: float,
+    liq_isolated: float,
+) -> tuple[float, str]:
+    """Pick the liquidation closer to entry.
+
+    Long liquidation sits below entry, so the higher price is closer.
+    Short liquidation sits above entry, so the lower price is closer.
+    Ties keep the cross label; the price is the same either way.
+    """
+
+    if side == "long":
+        if liq_cross >= liq_isolated:
+            return liq_cross, "cross"
+        return liq_isolated, "isolated"
+    if side == "short":
+        if liq_cross <= liq_isolated:
+            return liq_cross, "cross"
+        return liq_isolated, "isolated"
+    raise ValueError(f"side must be 'long' or 'short', got {side}")
+
+
 def check_stop_inside_liquidation_both_modes(
     *,
     side: str,
@@ -213,13 +236,12 @@ def check_stop_inside_liquidation_both_modes(
         as_of=now,
     )
     
-    # Isolated margin (per-position)
-    # For isolated, margin = position_notional / leverage
-    # Assume leverage = position_notional / account_value for this position
+    # Isolated margin at the desk's 2x lock: margin posted = notional / LEVERAGE_CAP.
+    # That is the least margin the cap allows for this notional, so it is the
+    # closer (stricter) isolated liquidation. It is not the whole account.
     position_notional = entry_price * position_size
-    leverage = position_notional / account_value if account_value > 0 else 999
-    isolated_margin = position_notional / leverage if leverage > 0 else position_notional
-    
+    isolated_margin = position_notional / get_value("LEVERAGE_CAP")
+
     liq_isolated = calculate_liquidation_price_isolated(
         side=side,
         entry_price=entry_price,
@@ -228,18 +250,8 @@ def check_stop_inside_liquidation_both_modes(
         max_leverage=max_leverage,
         as_of=now,
     )
-    
-    # Use stricter (closer to entry)
-    if side == "long":
-        # For longs: liquidation below entry
-        # HIGHER liq = closer to entry = stricter
-        stricter_liq = max(liq_cross, liq_isolated)
-        mode_used = "cross" if liq_cross > liq_isolated else "isolated"
-    else:
-        # For shorts: liquidation above entry
-        # LOWER liq = closer to entry = stricter
-        stricter_liq = min(liq_cross, liq_isolated)
-        mode_used = "cross" if liq_cross < liq_isolated else "isolated"
+
+    stricter_liq, mode_used = stricter_liquidation_price(side, liq_cross, liq_isolated)
     
     # Now check stop against stricter liquidation
     return check_stop_inside_liquidation(
@@ -281,6 +293,7 @@ def check_stop_inside_liquidation(
             "side": side,
             "stop_price": stop_price,
             "liquidation_price": liquidation_price,
+            "margin_mode_used": margin_mode_used,
         },
         "as_of": now.isoformat(),
     }
@@ -306,13 +319,12 @@ def check_stop_inside_liquidation(
             fired_rules=(fired,),
         )
     else:
-        reason_detail = f"stop_outside_liquidation_buffer (margin_mode_used={margin_mode_used})"
         return LiquidationCheck(
             accepted=False,
             liquidation_price=liquidation_price,
             stop_inside_liq=False,
             buffer_distance=distance,
-            reason=reason_detail,
+            reason="stop_outside_liquidation",
             fired_rules=(fired,),
         )
 

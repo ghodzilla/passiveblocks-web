@@ -21,6 +21,7 @@ from pb_engine import __version__, config
 from pb_engine.closer import FillView, PlanView, judge
 from pb_engine.exits import bar_exit, funding_normalised, ratchet_stop, scheduled_exit
 from pb_engine.gate import GateFacts, GateVerdict, allow_take, decide, expire, spread_hard_cap
+from pb_engine.liquidation import check_stop_inside_liquidation_both_modes
 from pb_engine.market_data.freshness import assess
 from pb_engine.market_data.freshness import book_time as book_clock
 from pb_engine.market_data.replay import Tape, load_tape
@@ -39,7 +40,6 @@ from pb_engine.models import (
     TradePlan,
 )
 from pb_engine.ranker import rank_history
-from pb_engine.liquidation import check_stop_inside_liquidation_both_modes
 from pb_engine.risk import (
     OpenPosition,
     Reason,
@@ -934,9 +934,22 @@ def _screen(
         max_leverage=max_leverage,
         now=clock,
     )
+    candidate.features["fired_rules"] = json.dumps(
+        [
+            {
+                "ruleId": rule.rule_id,
+                "version": rule.version,
+                "valueUsed": rule.value_used,
+                "inputs": rule.inputs,
+                "asOf": rule.as_of,
+            }
+            for rule in liq_check.fired_rules
+        ],
+        sort_keys=True,
+    )
     if not liq_check.accepted:
         return liq_check.reason or "stop_outside_liquidation", float(config.MIN_ORDER_USD), False
-    
+
     return None, sized.notional_usd, True
 
 

@@ -603,7 +603,21 @@ where:
   Liquidation uses MARK price, not last trade price.
 ```
 
-**Assumption for this spec:** Engine uses **isolated margin mode** (verify with engine/testnet account settings). Cross-margin liquidation is different.
+**Margin mode.** The engine has no exchange order path (`updateIsolatedMargin` is banned in `engine/tests/test_no_order_path.py`), so it never sets isolated or cross. Hyperliquid's account default is cross until a position is switched. Until a testnet account confirms the live setting, rule `MARGIN_MODE_POLICY` is `check_both_use_stricter`: compute both prices and enforce the stop buffer against the one closer to entry.
+
+Isolated margin in that check is `notional / LEVERAGE_CAP` (notional / 2). That is the least margin the 2x lock allows for the notional.
+
+With one maintenance rate `l = 1/(2*maxLeverage)` and gross leverage at or under 2:
+
+```
+margin_available_isolated = notional * (1/2 - l)
+margin_available_cross    = equity - l * total_notional
+                          >= equity - l * 2 * equity
+                          =  2 * equity * (1/2 - l)
+                          >= notional * (1/2 - l)
+```
+
+The last step holds because `notional <= total_notional <= 2 * equity`. Less margin available pulls liquidation closer to entry, so isolated is at least as strict as cross. They are equal only when this position is the entire book and that book is exactly 2x equity. A legal new entry cannot take the book through 2x, so on a book this engine will accept, the stricter price is the isolated one. The selector still takes the higher long liquidation and the lower short liquidation, so a thinner cross book is not missed if maintenance rates ever differ.
 
 **Isolated margin maintenance required:**
 ```
@@ -638,21 +652,17 @@ Current code behaviour: **REJECT** (consistent with leverage cap rejection). Do 
 
 Reason: `stop_outside_liquidation`
 
-**Example (BTC at maxLeverage=50):**
+**Example (BTC, isolated at the 2x lock, maxLeverage=50).** The shortcut `entry * (1 - 1/leverage + l)` is $51,000. The exact isolated price is lower, so for a long the shortcut is the more cautious of the two figures. The check uses the exact price.
 
 ```
-BTC long entry at $100,000
-Position leverage: 2x
-maxLeverage: 50
-MAINTENANCE_LEVERAGE = 2 × 50 = 100
-MMR = 1/100 = 0.01 (1%)
-Liq price = 100000 * (1 - 1/2 + 0.01) = 100000 * 0.51 = $51,000
+entry = $100,000, size = 1 BTC, isolated margin = $50,000, l = 0.01
+maintenance = $1,000
+margin available = $49,000
+liq = 100000 - 49000 / 1 / 0.99 = $50,505.0505...
+buffer: stop >= 50505.0505 * 1.005 = $50,757.58
 
-Stop at 5% below entry: $95,000
-Buffer check: 95000 >= 51000 * 1.005 = 51255 ✅ PASS
-
-If stop at $50,000:
-50000 >= 51255 ❌ FAIL -> REJECT with reason stop_outside_liquidation
+Stop at 5% ($95,000) passes.
+Stop at $50,000 fails: 50000 < 50757.58, reason stop_outside_liquidation.
 ```
 
 ### 5.4 Regime Conflict Policy (PROPOSAL)
@@ -740,39 +750,33 @@ In a 24/7 perps market, stops fill when mark price crosses the stop level. For t
 
 1. **Stop trigger:** Stop-market order triggers when mark price crosses the stop price
 2. **Fill price:**
-   - **If stop is crossed during continuous trading:** Fill = stop price ± slippage
-   - **If candle opens beyond stop (gap):** Fill = MAX(stop, candle_open) for longs, MIN(stop, candle_open) for shorts
-3. **Slippage assumption:** 0.1% adverse (10 bps) for liquid assets (BTC/ETH), 0.2% for others
-4. **Never fill at candle LOW/HIGH** unless stop is exactly there; use open if gap, or stop + slippage if crossed intracandle
+   - **If the candle opens on the safe side of the stop and the low/high then crosses it:** fill at the stop with adverse slippage (0.1% for BTC and ETH). Long fill = stop × (1 − 0.001). Short fill = stop × (1 + 0.001).
+   - **If the candle opens beyond the stop (a gap):** fill at that open. For a long, beyond means the open is below the stop. For a short, beyond means the open is above the stop.
+3. **Slippage:** 0.1% adverse for BTC and ETH (`SLIP_CAP_CRYPTO`).
+4. **Do not fill at the candle low or high.** Use the open on a gap, or the stop plus slippage when the cross happens inside the candle.
 
-**Example:**
-- Long BTC @ $60k, stop $57k
-- 1h candle: O=$58k, L=$55k
-- Candle opens below stop → **gap through stop**
-- Fill = candle open $58k (worse than stop $57k)
-- Loss = ($60k - $58k) / $60k × notional = 3.33% × notional
+**Synthetic gap (not a historical print):** long entry 100, stop 95, next candle opens at 90. The open is beyond the stop, so the fill is 90, which is worse than stop × 0.999.
+
+The committed Binance hourly windows (Black Thursday, LUNA 9–12 May 2022 BTC and ETH, FTX 8–9 Nov 2022, yen unwind 5 Aug 2024) contain no such gap at a 5% or 10% stop. Every stop that those files hit opens on the safe side of the stop. The gap case stays synthetic.
 
 ### 6.2 Historical Scenario Tests (Real Data Only)
 
-**Key principle:** Asset price drop ≠ account drawdown. With 0.5% risk per trade and proper stops, an asset crash should hit stops and lose ~0.5% equity (plus gap/slippage). Account hits -2% daily or -10% kill only if multiple stops fire or large gaps accumulate.
+Prices are parsed in `engine/tests/test_liquidation_historical.py` from the Binance hourly zips in `engine/tests/fixtures/`. Each zip's sha256 is checked against `checksums.txt`. The test does not type OHLC into assertions.
 
-**All sizing follows spec formula:** `notional = (equity × 0.005 × confidence_weight) / stop_distance_pct`
+Sizing is `notional = equity × 0.005 × confidence / stop_distance`, with equity $10,000 and confidence 0.8. Entry is the first candle open of the window. A 5% stop is used, plus a 10% stop on the FTX window. Candles are walked in time order across the daily files. A long fills at stop × 0.999 when the candle opens above the stop. A short entered at the same open is asserted not to hit its stop.
 
-**Verified OHLC from Hyperliquid API or named sources below.**
+Windows:
 
-| Scenario | Date (UTC) | Asset | OHLC | Source | Setup (shows sizing calc) | Trade Outcome & Fill Model | Hand Calc (exact arithmetic) | Daily/Kill Trip? |
-|----------|------------|-------|------|--------|---------------------------|----------------------------|------------------------------|------------------|
-| **BTC Aug 2024 flash crash** | 2024-08-05 | BTC | Daily: O=$58,187, H=$58,356, L=$49,020, C=$53,978 | Hyperliquid API: `POST https://api.hyperliquid.xyz/info {"type":"candleSnapshot","req":{"coin":"BTC","interval":"1d","startTime":1722816000000,"endTime":1722902400000}}` → response: `{"t":1722816000000,"o":"58187.0","c":"53978.0","h":"58356.0","l":"49020.0"}` | Starting: equity=$10,000, dayStartEquity=$10,000, peak=$10,000<br>**Sizing:** 5% stop → notional = $10,000 × 0.005 / 0.05 = $1,000 (assume confidence=1.0)<br>Position: BTC long $1,000 @ entry=$62,000 (prior day), stop=$58,900 (5% below entry) | Daily candle opens at $58,187 < stop $58,900 → **gap through stop**<br>Fill = candle open $58,187<br>Loss = $1,000 × ($62,000 - $58,187)/$62,000 = **$61.50** | Equity = $10,000 - $61.50 = $9,938.50<br>Daily loss = 0.615% < 2% | **NO** |
-| **BTC Aug 2024 (wider stop)** | 2024-08-05 | BTC | Same: O=$58,187, L=$49,020 | Same Hyperliquid API response | Starting: equity=$10,000<br>**Sizing:** 10% stop → notional = $10,000 × 0.005 / 0.10 = $500<br>Position: BTC long $500 @ entry=$62,000, stop=$55,800 (10% below) | Candle drops to L=$49,020 < stop $55,800 → **gap through stop**<br>Fill = candle open $58,187 (opens above stop, then drops)<br>**Assumption:** stop hit intraday at $55,800 + 0.1% slip = $55,744<br>Loss = $500 × ($62,000 - $55,744)/$62,000 = **$50.42** | Equity = $10,000 - $50.42 = $9,949.58<br>Daily loss = 0.504% < 2% | **NO** |
+| Window | Files |
+|--------|-------|
+| Black Thursday | BTCUSDT 1h 2020-03-12 |
+| LUNA | BTCUSDT and ETHUSDT 1h 2022-05-09 through 2022-05-12 |
+| FTX | BTCUSDT 1h 2022-11-08 and 2022-11-09 |
+| Yen unwind | BTCUSDT 1h 2024-08-05 |
 
-**Note on 2024-08-05 scenarios:** Hyperliquid daily candle shows open $58,187, low $49,020. Without hourly OHLC showing exact intraday path, fill modeling assumptions matter. Conservative: if stop is between open and low, assume hit intraday at stop + slippage. Worst case: filled at open if opening gap. More granular hourly candles would provide exact path.
+Source host: `data.binance.vision` daily spot kline zips. Binance spot is not the Hyperliquid mark.
 
-**Additional historical cases marked NOT VERIFIED** (Hyperliquid API returned empty for hourly 2024-08-05 BTC; FRED has only daily close for pre-2023):
-
-| Event | Why Not Verified | Status |
-|-------|------------------|--------|
-| BTC Dec 2021 $42k low | FRED CBBTCUSD has daily close only, no intraday OHLC | NOT VERIFIED - omit unless CoinGecko/alternative source fetched |
-| Multi-asset 2024-08-05 (ETH, SOL) | Hyperliquid API returned empty for hourly granularity on tested timestamps | NOT VERIFIED - need correct timestamp format or daily only |
+None of those windows has a candle that opens beyond a 5% or 10% stop. The gap fill is the synthetic case in the same test file. One clean stop at this size stays under the 2% daily limit and the 10% kill; the tests assert both flags stay off.
 
 ### 6.3 Synthetic Boundary Tests
 
