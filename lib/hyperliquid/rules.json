@@ -1,0 +1,155 @@
+{
+  "LEVERAGE_CAP": {
+    "id": "LEVERAGE_CAP",
+    "description": "Maximum account gross leverage",
+    "value": 2.0,
+    "unit": "x_equity",
+    "source": "owner_decision:2026-11-27:pritesh",
+    "effective_from": "2026-11-27",
+    "version": 1
+  },
+  "RISK_PER_TRADE": {
+    "id": "RISK_PER_TRADE",
+    "description": "Maximum equity fraction at risk per trade",
+    "value": 0.005,
+    "unit": "fraction_equity",
+    "source": "owner_decision:2026-11-27:pritesh",
+    "effective_from": "2026-11-27",
+    "version": 1
+  },
+  "PER_POSITION_CAP": {
+    "id": "PER_POSITION_CAP",
+    "description": "Maximum notional per position",
+    "value": 1.0,
+    "unit": "x_equity",
+    "source": "owner_decision:2026-11-27:pritesh",
+    "effective_from": "2026-11-27",
+    "version": 1
+  },
+  "MIN_ORDER_USD": {
+    "id": "MIN_ORDER_USD",
+    "description": "Minimum order size",
+    "value": 11.0,
+    "unit": "usd",
+    "source": "hyperliquid_spec:\u00a72.4:floor_10_plus_buffer",
+    "effective_from": "2026-11-27",
+    "version": 1
+  },
+  "MAX_POSITIONS": {
+    "id": "MAX_POSITIONS",
+    "description": "Maximum open positions",
+    "value": 3.0,
+    "unit": "count",
+    "source": "owner_decision:2026-11-27:pritesh",
+    "effective_from": "2026-11-27",
+    "version": 1
+  },
+  "MAX_POSITIONS_PER_MARKET": {
+    "id": "MAX_POSITIONS_PER_MARKET",
+    "description": "Maximum positions per market",
+    "value": 1.0,
+    "unit": "count",
+    "source": "owner_decision:2026-11-27:pritesh",
+    "effective_from": "2026-11-27",
+    "version": 1
+  },
+  "CLUSTER_RISK_CAP": {
+    "id": "CLUSTER_RISK_CAP",
+    "description": "Maximum risk per cluster",
+    "value": 0.015,
+    "unit": "fraction_equity",
+    "source": "owner_decision:2026-11-27:pritesh",
+    "effective_from": "2026-11-27",
+    "version": 1
+  },
+  "TOTAL_RISK_CAP": {
+    "id": "TOTAL_RISK_CAP",
+    "description": "Maximum total open risk",
+    "value": 0.02,
+    "unit": "fraction_equity",
+    "source": "owner_decision:2026-11-27:pritesh",
+    "effective_from": "2026-11-27",
+    "version": 1
+  },
+  "ENERGY_MAX_POSITIONS": {
+    "id": "ENERGY_MAX_POSITIONS",
+    "description": "Maximum energy positions",
+    "value": 1.0,
+    "unit": "count",
+    "source": "owner_decision:2026-11-27:pritesh",
+    "effective_from": "2026-11-27",
+    "version": 1
+  },
+  "MAX_NET_DIRECTIONAL": {
+    "id": "MAX_NET_DIRECTIONAL",
+    "description": "Maximum net long or short",
+    "value": 1.5,
+    "unit": "x_equity",
+    "source": "owner_decision:2026-11-27:pritesh",
+    "effective_from": "2026-11-27",
+    "version": 1
+  },
+  "DAILY_LOSS_STOP": {
+    "id": "DAILY_LOSS_STOP",
+    "description": "Daily loss from day-start equity",
+    "value": 0.02,
+    "unit": "fraction_equity",
+    "source": "owner_decision:2026-11-27:pritesh",
+    "effective_from": "2026-11-27",
+    "version": 1
+  },
+  "DRAWDOWN_KILL": {
+    "id": "DRAWDOWN_KILL",
+    "description": "Drawdown from peak equity",
+    "value": 0.1,
+    "unit": "fraction_peak",
+    "source": "owner_decision:2026-11-27:pritesh",
+    "effective_from": "2026-11-27",
+    "version": 1
+  },
+  "STOP_LIQ_BUFFER": {
+    "id": "STOP_LIQ_BUFFER",
+    "description": "Stop buffer inside liquidation price",
+    "value": 0.005,
+    "unit": "fraction",
+    "source": "owner_decision:2026-12-05:pritesh",
+    "effective_from": "2026-12-05",
+    "version": 1
+  },
+  "REGIME_RED_CONF_THRESHOLD": {
+    "id": "REGIME_RED_CONF_THRESHOLD",
+    "description": "Red regime confidence threshold to skip longs",
+    "value": 0.7,
+    "unit": "fraction",
+    "source": "owner_decision:2026-12-05:pritesh",
+    "effective_from": "2026-12-05",
+    "version": 1
+  },
+  "REGIME_RED_LOW_CONF_MULT": {
+    "id": "REGIME_RED_LOW_CONF_MULT",
+    "description": "Size multiplier for Red regime low confidence longs",
+    "value": 0.5,
+    "unit": "fraction",
+    "source": "owner_decision:2026-12-05:pritesh",
+    "effective_from": "2026-12-05",
+    "version": 1
+  },
+  "REGIME_GRACE_PERIOD": {
+    "id": "REGIME_GRACE_PERIOD",
+    "description": "Grace period past regime next scheduled check",
+    "value": 86400.0,
+    "unit": "seconds",
+    "source": "owner_decision:2026-12-05:pritesh",
+    "effective_from": "2026-12-05",
+    "version": 1
+  },
+  "CONFIDENCE_TO_WEIGHT_MAPPING": {
+    "id": "CONFIDENCE_TO_WEIGHT_MAPPING",
+    "description": "Signal confidence to position weight mapping",
+    "value": 0.0,
+    "unit": "formula",
+    "source": "owner_decision:2026-12-05:pritesh:weight=signal_confidence",
+    "effective_from": "2026-12-05",
+    "version": 1
+  }
+}

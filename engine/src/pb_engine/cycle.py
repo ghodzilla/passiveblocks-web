@@ -21,6 +21,7 @@ from pb_engine import __version__, config
 from pb_engine.closer import FillView, PlanView, judge
 from pb_engine.exits import bar_exit, funding_normalised, ratchet_stop, scheduled_exit
 from pb_engine.gate import GateFacts, GateVerdict, allow_take, decide, expire, spread_hard_cap
+from pb_engine.liquidation import check_stop_inside_liquidation_both_modes
 from pb_engine.market_data.freshness import assess
 from pb_engine.market_data.freshness import book_time as book_clock
 from pb_engine.market_data.replay import Tape, load_tape
@@ -366,6 +367,7 @@ def _consider(
     reason, notional, slot = _screen(
         candidate,
         clock=when,
+        tape=tape,
         fresh=entries_allowed,
         fee_rate=fee_rate,
         funding_rate=rate,
@@ -851,6 +853,7 @@ def _screen(
     candidate: Candidate,
     *,
     clock: datetime,
+    tape: Tape,
     fresh: bool,
     fee_rate: float,
     funding_rate: float,
@@ -905,6 +908,48 @@ def _screen(
     )
     if not sized.accepted:
         return sized.reason or Reason.BAD_BOOK, float(config.MIN_ORDER_USD), False
+    
+    # Liquidation check: stop must be inside liq ± buffer
+    # Use candidate.entry as mark price, meta maxLeverage
+    meta = _meta(tape, candidate.market)
+    if meta is None:
+        return "meta_missing", float(config.MIN_ORDER_USD), False
+    
+    max_leverage = meta.venue_max_leverage
+    position_size = sized.notional_usd / candidate.entry
+    total_maintenance_margin = sum(
+        (pos.notional_usd / (2.0 * max_leverage) for pos in open_positions),
+        start=0.0,
+    )
+    # Add this position's maintenance margin
+    total_maintenance_margin += sized.notional_usd / (2.0 * max_leverage)
+    
+    liq_check = check_stop_inside_liquidation_both_modes(
+        side=candidate.side,
+        entry_price=candidate.entry,
+        position_size=position_size,
+        stop_price=candidate.stop,
+        account_value=equity,
+        total_maintenance_margin=total_maintenance_margin,
+        max_leverage=max_leverage,
+        now=clock,
+    )
+    candidate.features["fired_rules"] = json.dumps(
+        [
+            {
+                "ruleId": rule.rule_id,
+                "version": rule.version,
+                "valueUsed": rule.value_used,
+                "inputs": rule.inputs,
+                "asOf": rule.as_of,
+            }
+            for rule in liq_check.fired_rules
+        ],
+        sort_keys=True,
+    )
+    if not liq_check.accepted:
+        return liq_check.reason or "stop_outside_liquidation", float(config.MIN_ORDER_USD), False
+
     return None, sized.notional_usd, True
 
 
